@@ -41,3 +41,10 @@ coverage/
 # MongoDB
 data/
 
+server/.env
+client/.env
+node_modules/
+client/dist/
+server/dist/
+.vite/
+npm-debug.log*
