@@ -127,7 +127,8 @@ import { MOCK_HOSPITALS } from '../mockData.js'
 // Simple in-memory caches with TTL
 const cacheStore = {
   geocode: new Map(), // key: q:<text> -> { value, ts }
-  overpass: new Map() // key: lat,lon,radius -> { value, ts }
+  overpass: new Map(), // key: lat,lon,radius -> { value, ts },
+  rating: new Map() // key: hospitalName -> { value, ts }
 }
 const now = () => Date.now()
 const isFresh = (ts, ttl) => (now() - ts) < ttl
@@ -179,6 +180,38 @@ const deriveSpecialty = (symptom) => {
   if (s.includes('injury') || s.includes('trauma') || s.includes('accident')) return 'Trauma Surgery'
   if (s.includes('head') || s.includes('seizure') || s.includes('stroke')) return 'Neurology'
   return 'Emergency Medicine'
+}
+
+// Optional Google Places rating fetch (if API key provided)
+const fetchPlaceRating = async (hospitalName) => {
+  const key = hospitalName.toLowerCase()
+  const cached = cacheStore.rating.get(key)
+  if (cached && isFresh(cached.ts, TTL_MS)) return cached.value
+  const apiKey = process.env.GOOGLE_PLACES_API_KEY
+  if (!apiKey) {
+    // Mock rating 3.8 - 4.9
+    const mock = Math.round((3.8 + Math.random() * 1.1) * 10) / 10
+    cacheStore.rating.set(key, { value: mock, ts: now() })
+    return mock
+  }
+  try {
+    const query = encodeURIComponent(hospitalName + ' hospital India')
+    const url = `https://maps.googleapis.com/maps/api/place/textsearch/json?query=${query}&key=${apiKey}`
+    const res = await fetch(url)
+    if (res.ok) {
+      const data = await res.json()
+      const rating = data.results?.[0]?.rating
+      if (typeof rating === 'number') {
+        cacheStore.rating.set(key, { value: rating, ts: now() })
+        return rating
+      }
+    }
+  } catch (e) {
+    console.warn('Places rating fetch failed:', e.message)
+  }
+  const fallback = Math.round((4.0 + Math.random() * 0.8) * 10) / 10
+  cacheStore.rating.set(key, { value: fallback, ts: now() })
+  return fallback
 }
 
 export const getNearbyRecommendations = async (req, res) => {
@@ -241,16 +274,23 @@ export const getNearbyRecommendations = async (req, res) => {
             }
           } catch {}
           if (km == null) km = Number(haversineKm(coords.lat, coords.lon, h.lat, h.lon).toFixed(2))
+          // Resolve rating (real via Places if key, else mock)
+          const rating = await fetchPlaceRating(h.name)
+          // Approximate bed data (mock) — real integration would hit government APIs
+          const beds = { general: Math.floor(Math.random() * 8), icu: Math.floor(Math.random() * 3) }
           withMetrics.push({
             name: h.name,
             specialties: ['Emergency Medicine'],
             distance: km,
             etaMin: etaMin ?? Math.round((km / 40) * 60),
-            matchLevel: 'High'
+            rating,
+            beds
           })
         }
 
-        const top = withMetrics.sort((a, b) => a.etaMin - b.etaMin).slice(0, 3)
+        const top = withMetrics
+          .sort((a, b) => (a.distance - b.distance) || (b.rating - a.rating))
+          .slice(0, 5)
         return res.json({ success: true, specialty, recommendations: top })
       } catch (e) {
         console.warn('Overpass query failed, falling back to mock hospitals:', e.message)
@@ -258,22 +298,24 @@ export const getNearbyRecommendations = async (req, res) => {
     }
 
     // Fallback: mock hospitals with computed distances
-    const scored = MOCK_HOSPITALS.map(h => {
+    const scoredRaw = MOCK_HOSPITALS.map(h => {
       const distance = haversineKm(coords.lat, coords.lon, h.latitude, h.longitude)
       const hasSpecialty = h.specialties.some(sp => sp.toLowerCase().includes(specialty.toLowerCase()))
-      const matchLevel = hasSpecialty ? 'High' : 'Medium'
-      const sortKey = (hasSpecialty ? 0 : 1) * 1000 + distance
+      const rating = Math.round((3.8 + Math.random() * 1.1) * 10) / 10
+      const beds = { general: Math.max(0, Math.floor((h.icuBedsAvailable * 2) - Math.random() * 3)), icu: h.icuBedsAvailable }
       return {
         name: h.name,
         specialties: h.specialties,
         distance: Number(distance.toFixed(2)),
-        matchLevel,
-        sortKey
+        rating,
+        beds,
+        specialtyScore: hasSpecialty ? 0 : 1
       }
     })
-      .sort((a, b) => a.sortKey - b.sortKey)
-      .slice(0, 3)
-      .map(({ sortKey, ...rest }) => rest)
+
+    const scored = scoredRaw
+      .sort((a, b) => (a.specialtyScore - b.specialtyScore) || (a.distance - b.distance) || (b.rating - a.rating))
+      .slice(0, 5)
 
     return res.json({ success: true, specialty, recommendations: scored })
   } catch (error) {

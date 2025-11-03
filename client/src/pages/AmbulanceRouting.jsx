@@ -11,17 +11,54 @@ const AmbulanceRouting = () => {
   const [recommendations, setRecommendations] = useState(null)
   const [selectedHospital, setSelectedHospital] = useState(null)
   const [error, setError] = useState(null)
+  const [geoDenied, setGeoDenied] = useState(false)
+  const [manualOriginMode, setManualOriginMode] = useState(false)
+
+  // Booking/Tracking state
+  const [bookingStep, setBookingStep] = useState('idle') // idle | confirm | tracking
+  const [ambulanceType, setAmbulanceType] = useState('BLS') // BLS, ALS
+  const [contactName, setContactName] = useState('')
+  const [contactPhone, setContactPhone] = useState('')
+  const [calculatedFare, setCalculatedFare] = useState(null)
+  const [vehiclePos, setVehiclePos] = useState(null)
+  const [vehicleETA, setVehicleETA] = useState(null)
+  const [driverInfo, setDriverInfo] = useState(null)
 
   const handleOriginChange = (e) => setOrigin(e.target.value)
-  const handleDestinationChange = (e) => setDestination(e.target.value)
   const handlePriorityChange = (e) => setPriorityLevel(e.target.value)
   const handleConditionChange = (e) => setPatientCondition(e.target.value)
+
+  // Attempt to auto-detect origin using HTML5 Geolocation
+  useEffect(() => {
+    let cancelled = false
+    const geolocate = async () => {
+      if (!('geolocation' in navigator)) {
+        setGeoDenied(true)
+        return
+      }
+      navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          if (cancelled) return
+          const { latitude, longitude } = pos.coords
+          setOrigin(`${latitude.toFixed(6)}, ${longitude.toFixed(6)}`)
+          setGeoDenied(false)
+        },
+        (err) => {
+          setGeoDenied(true)
+        },
+        { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 }
+      )
+    }
+    geolocate()
+    return () => { cancelled = true }
+  }, [])
 
   const handleRouteOptimization = async (e) => {
     e.preventDefault()
     setLoading(true)
     setError(null)
     setRouteResult(null)
+    setBookingStep('idle')
 
     try {
       const res = await fetch('/api/route/optimize', {
@@ -44,7 +81,7 @@ const AmbulanceRouting = () => {
 
   // Debounced recommendation fetching when patientCondition changes
   useEffect(() => {
-    if (!patientCondition || patientCondition.trim().length < 2) {
+    if (!origin || (geoDenied && manualOriginMode && origin.trim().length < 2)) {
       setRecommendations(null)
       return
     }
@@ -67,15 +104,58 @@ const AmbulanceRouting = () => {
       }
     }, 500)
     return () => { clearTimeout(t); controller.abort() }
-  }, [patientCondition, origin])
+  }, [patientCondition, origin, geoDenied, manualOriginMode])
 
   // When a recommendation card is selected, set destination and trigger booking
   const handleSelectRecommendation = async (hospital) => {
     setSelectedHospital(hospital)
     setDestination(hospital.name)
-    // trigger immediate optimization
-    // simulate a direct booking: call the same handler used by the form
     await handleRouteOptimization({ preventDefault: () => {} })
+  }
+
+  // Fare calculation helper
+  useEffect(() => {
+    if (!routeResult) return
+    const baseFare = 200 // INR
+    const perKm = ambulanceType === 'ALS' ? 40 : 25
+    const perMin = ambulanceType === 'ALS' ? 6 : 4
+    const distanceCost = (Number(routeResult.distanceKm || 0) * perKm)
+    const timeCost = (Number(routeResult.estimatedTimeMin || 0) * perMin)
+    const prioritySurcharge = /Critical|High/i.test(priorityLevel) ? 150 : 0
+    const total = Math.max(250, Math.round(baseFare + distanceCost + timeCost + prioritySurcharge))
+    setCalculatedFare(total)
+  }, [routeResult, ambulanceType, priorityLevel])
+
+  // Simulated tracking updates
+  useEffect(() => {
+    if (bookingStep !== 'tracking') return
+    let t
+    // Seed starting point near origin if available
+    let lat = 0, lon = 0
+    const m = (origin || '').match(/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/)
+    if (m) { lat = parseFloat(m[1]); lon = parseFloat(m[2]) }
+    setVehiclePos({ lat, lon })
+    setDriverInfo({ name: 'Rajesh Kumar', phone: '+91-98XXXXXX21' })
+    let eta = 8
+    setVehicleETA(eta)
+    t = setInterval(() => {
+      lat += (Math.random() - 0.5) * 0.001
+      lon += (Math.random() - 0.5) * 0.001
+      eta = Math.max(1, eta - 1)
+      setVehiclePos({ lat, lon })
+      setVehicleETA(eta)
+    }, 4000)
+    return () => clearInterval(t)
+  }, [bookingStep, origin])
+
+  const startBooking = () => {
+    if (!routeResult) return
+    setBookingStep('confirm')
+  }
+
+  const confirmBooking = () => {
+    // In a real app, call proprietary fleet API to assign ambulance
+    setBookingStep('tracking')
   }
 
   return (
@@ -94,31 +174,45 @@ const AmbulanceRouting = () => {
               <label className="block text-gray-700 font-semibold mb-2">
                 Origin Location
               </label>
-              <input
-                type="text"
-                name="origin"
-                value={origin}
-                onChange={handleOriginChange}
-                className="input-field"
-                placeholder="e.g., 123 Main St, City"
-                required
-              />
+              {(!geoDenied && !manualOriginMode) ? (
+                <input
+                  type="text"
+                  name="origin"
+                  value={origin}
+                  onChange={handleOriginChange}
+                  className="input-field"
+                  placeholder="Detecting current location..."
+                  readOnly
+                  required
+                />
+              ) : (
+                <input
+                  type="text"
+                  name="origin"
+                  value={origin}
+                  onChange={handleOriginChange}
+                  className="input-field"
+                  placeholder="Enter your current location"
+                  required
+                />
+              )}
+              <div className="mt-2 text-sm text-gray-600 flex items-center justify-between">
+                {geoDenied ? (
+                  <span>Location access denied. Enter origin manually.</span>
+                ) : (
+                  <span>{origin ? 'Using your current location' : 'Attempting to detect your location...'}</span>
+                )}
+                <button
+                  type="button"
+                  className="text-accent hover:underline"
+                  onClick={() => setManualOriginMode((v) => !v)}
+                >
+                  {manualOriginMode ? 'Use detected location' : 'Enter manually'}
+                </button>
+              </div>
             </div>
 
-            <div>
-              <label className="block text-gray-700 font-semibold mb-2">
-                Destination (Hospital/Facility)
-              </label>
-              <input
-                type="text"
-                name="destination"
-                value={destination}
-                onChange={handleDestinationChange}
-                className="input-field"
-                placeholder="e.g., General Hospital, City"
-                required
-              />
-            </div>
+            {/* Destination input removed: destination will be selected from results */}
 
             <div>
               <label className="block text-gray-700 font-semibold mb-2">
@@ -153,7 +247,7 @@ const AmbulanceRouting = () => {
 
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || !origin}
               className="btn-emergency w-full disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {loading ? 'Optimizing Route...' : 'Get Optimized Route'}
@@ -170,7 +264,7 @@ const AmbulanceRouting = () => {
         {/* Results Section */}
         <div className="card">
           <h2 className="text-2xl font-bold text-primary mb-6">Route Results</h2>
-          {recommendations && recommendations.length > 0 && (
+          {recommendations && recommendations.length > 0 && bookingStep === 'idle' && (
             <div className="mb-6 space-y-3">
               <h3 className="font-semibold text-gray-700">Recommended Hospitals</h3>
               {recommendations.map((h, idx) => (
@@ -178,7 +272,7 @@ const AmbulanceRouting = () => {
               ))}
             </div>
           )}
-          {!routeResult && !loading && (
+          {!routeResult && !loading && bookingStep === 'idle' && (
             <div className="text-center text-gray-500 py-12">
               <svg className="w-16 h-16 mx-auto mb-4 text-gray-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
@@ -194,12 +288,12 @@ const AmbulanceRouting = () => {
             </div>
           )}
 
-          {routeResult && (
+          {routeResult && bookingStep === 'idle' && (
             <div className="space-y-4">
-              <div className="bg-accent/10 border border-accent rounded-lg p-4">
+              <div className="bg-green-50 border border-green-300 rounded-lg p-4">
                 <div className="flex justify-between items-center mb-2">
                   <span className="font-semibold text-gray-700">Estimated Time</span>
-                  <span className="text-2xl font-bold text-accent">{routeResult.estimatedTimeMin} min</span>
+                  <span className="text-2xl font-bold text-green-700">{routeResult.estimatedTimeMin} min</span>
                 </div>
                 <div className="flex justify-between items-center mb-2">
                   <span className="font-semibold text-gray-700">Distance</span>
@@ -243,6 +337,84 @@ const AmbulanceRouting = () => {
               <div className="mt-6 pt-6 border-t">
                 <h3 className="font-semibold text-gray-700 mb-2">AI Recommendations</h3>
                 <p className="text-gray-600 text-sm">{routeResult.aiRecommendation || 'No additional recommendations at this time.'}</p>
+              </div>
+
+              <button
+                type="button"
+                onClick={startBooking}
+                className="mt-4 w-full bg-primary text-white font-semibold py-3 rounded-lg hover:opacity-90"
+              >
+                Book Ambulance Now
+              </button>
+            </div>
+          )}
+
+          {bookingStep === 'confirm' && routeResult && (
+            <div className="space-y-4">
+              <h3 className="text-xl font-semibold text-primary">Confirm Booking</h3>
+              <div className="grid grid-cols-1 gap-4">
+                <div>
+                  <label className="block text-gray-700 font-semibold mb-2">Ambulance Type</label>
+                  <select
+                    value={ambulanceType}
+                    onChange={(e) => setAmbulanceType(e.target.value)}
+                    className="input-field"
+                  >
+                    <option value="BLS">Basic Life Support (BLS)</option>
+                    <option value="ALS">Advanced Life Support (ALS)</option>
+                  </select>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-gray-700 font-semibold mb-2">Contact Name</label>
+                    <input className="input-field" value={contactName} onChange={(e) => setContactName(e.target.value)} placeholder="Patient/Attendant Name" />
+                  </div>
+                  <div>
+                    <label className="block text-gray-700 font-semibold mb-2">Contact Phone</label>
+                    <input className="input-field" value={contactPhone} onChange={(e) => setContactPhone(e.target.value)} placeholder="Phone Number" />
+                  </div>
+                </div>
+                <div className="bg-gray-50 border rounded-lg p-4">
+                  <div className="flex items-center justify-between">
+                    <span className="text-gray-700 font-semibold">Estimated Fare</span>
+                    <span className="text-2xl font-bold text-primary">₹ {calculatedFare ?? '--'}</span>
+                  </div>
+                  <p className="text-xs text-gray-500 mt-1">Based on distance, time, priority, and selected ambulance type.</p>
+                </div>
+                <div className="flex items-center space-x-3">
+                  <button
+                    type="button"
+                    onClick={confirmBooking}
+                    className="bg-emergency text-white font-semibold px-4 py-2 rounded-lg hover:opacity-90"
+                    disabled={!contactPhone || !contactName}
+                  >
+                    Confirm and Dispatch
+                  </button>
+                  <button type="button" className="text-gray-600 hover:underline" onClick={() => setBookingStep('idle')}>Back</button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {bookingStep === 'tracking' && (
+            <div className="space-y-4">
+              <h3 className="text-xl font-semibold text-primary">Live Tracking</h3>
+              <div className="bg-green-50 border border-green-300 rounded-lg p-4">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-gray-700">Ambulance ETA to pickup</span>
+                  <span className="text-2xl font-bold text-green-700">{vehicleETA ?? '--'} min</span>
+                </div>
+                <div className="mt-2 text-sm text-gray-700">
+                  Location: {vehiclePos ? `${vehiclePos.lat.toFixed(5)}, ${vehiclePos.lon.toFixed(5)}` : 'Locating...'}
+                </div>
+              </div>
+              <div className="h-56 w-full bg-gray-100 border rounded-lg flex items-center justify-center text-gray-500">
+                {/* Map placeholder; integrate Google Maps JS if key configured */}
+                Map will appear here
+              </div>
+              <div className="bg-white border rounded-lg p-4">
+                <div className="font-semibold text-gray-700">Driver/EMT Contact</div>
+                <div className="text-gray-700">{driverInfo ? `${driverInfo.name} • ${driverInfo.phone}` : 'Assigning...'}</div>
               </div>
             </div>
           )}

@@ -5,7 +5,13 @@ const MAPBOX_API_KEY = 'PLACEHOLDER_MAPBOX_KEY'
 
 // Geocoding simulation for hackathon
 const getCoordinates = async (locationName) => {
-  const key = (locationName || '').toLowerCase().trim()
+  // If origin is already in "lat, lon" form, parse directly
+  const trimmed = (locationName || '').trim()
+  const latLonMatch = trimmed.match(/^\s*(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)\s*$/)
+  if (latLonMatch) {
+    return { lat: parseFloat(latLonMatch[1]), lon: parseFloat(latLonMatch[2]) }
+  }
+  const key = trimmed.toLowerCase()
   if (key.includes('ghaziabad')) return { lat: 28.66, lon: 77.44 }
   if (key.includes('delhi')) return { lat: 28.61, lon: 77.20 }
   if (key.includes('noida')) return { lat: 28.57, lon: 77.32 }
@@ -46,6 +52,35 @@ const calculateDistance = (lat1, lon1, lat2, lon2) => {
   return R * c
 }
 
+// Optional Google Directions based routing
+const getGoogleRoute = async (originCoords, hospital) => {
+  const apiKey = process.env.GOOGLE_MAPS_API_KEY
+  if (!apiKey) return null
+  try {
+    const origin = `${originCoords.lat},${originCoords.lon}`
+    const dest = `${hospital.latitude},${hospital.longitude}`
+    const url = `https://maps.googleapis.com/maps/api/directions/json?origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(dest)}&departure_time=now&alternatives=false&key=${apiKey}`
+    const res = await fetch(url)
+    if (!res.ok) return null
+    const data = await res.json()
+    const route = data.routes?.[0]
+    const leg = route?.legs?.[0]
+    if (!leg) return null
+    const timeMin = Math.round((leg.duration_in_traffic?.value || leg.duration.value) / 60)
+    const distanceKm = Math.round((leg.distance.value / 1000) * 10) / 10
+    const directions = leg.steps?.map(s => s.html_instructions?.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()).filter(Boolean) || []
+    // Approximate traffic based on delay ratio
+    const base = leg.duration.value
+    const withTraffic = leg.duration_in_traffic?.value || base
+    const ratio = withTraffic / base
+    const trafficStatus = ratio < 1.1 ? 'Clear' : ratio < 1.25 ? 'Moderate' : 'Heavy'
+    return { timeMin, distanceKm, directions, trafficStatus }
+  } catch (e) {
+    console.warn('Google Directions failed:', e.message)
+    return null
+  }
+}
+
 /**
  * Optimize ambulance route using scoring algorithm
  * POST /api/route/optimize
@@ -79,8 +114,9 @@ export const optimizeRoute = async (req, res) => {
 
     let best = null
     for (const hospital of MOCK_HOSPITALS) {
-      // Simulate travel time from patient to hospital
-      const travel = await getTravelTime(patientCoords, { lat: hospital.latitude, lon: hospital.longitude }, {})
+      // Prefer Google real-time routing if available
+      const googleRoute = await getGoogleRoute(patientCoords, hospital)
+      const travel = googleRoute || await getTravelTime(patientCoords, { lat: hospital.latitude, lon: hospital.longitude }, {})
 
       // Suitability bonus
       let suitability = 0
