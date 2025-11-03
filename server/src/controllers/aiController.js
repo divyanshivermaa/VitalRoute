@@ -86,3 +86,199 @@ export const matchSpecialty = async (req, res) => {
   }
 }
 
+// --- LLM Simulation: Comprehensive Symptom Analysis ---
+export const getSymptomAnalysis = async (symptomText) => {
+  const text = (symptomText || '').trim()
+  const lower = text.toLowerCase()
+
+  let identified = 'Symptoms'
+  if (lower.includes('chest')) identified = 'Chest Pain'
+  else if (lower.includes('breath')) identified = 'Breathing Difficulty'
+  else if (lower.includes('fever')) identified = 'Fever'
+  else if (lower.includes('headache')) identified = 'Headache'
+
+  const briefSummary = [
+    `Heading: Identified Issues`,
+    `Point: Possible causes based on input.`,
+    `Point: Risk factors.`
+  ]
+
+  const seek = (lower.includes('severe') || lower.includes('chest') || lower.includes('shortness'))
+    ? 'Yes, advise seeking professional help immediately.'
+    : 'Yes, advise seeking professional help soon.'
+
+  const reasons = []
+  if (lower.includes('chest')) reasons.push('Cardiac ischemia', 'Musculoskeletal strain')
+  if (lower.includes('breath')) reasons.push('Asthma exacerbation', 'Pulmonary infection')
+  if (lower.includes('fever')) reasons.push('Viral infection', 'Bacterial infection')
+  if (reasons.length === 0) reasons.push('Non-specific etiology', 'Recommend clinical evaluation')
+
+  return {
+    summaryTitle: `Potential Concerns for ${identified}`,
+    briefSummary,
+    seekMedicalCheckup: seek,
+    possibleReasons: reasons
+  }
+}
+
+// --- Nearby Recommendations Endpoint ---
+import { MOCK_HOSPITALS } from '../mockData.js'
+
+// Simple in-memory caches with TTL
+const cacheStore = {
+  geocode: new Map(), // key: q:<text> -> { value, ts }
+  overpass: new Map() // key: lat,lon,radius -> { value, ts }
+}
+const now = () => Date.now()
+const isFresh = (ts, ttl) => (now() - ts) < ttl
+const TTL_MS = 5 * 60 * 1000
+
+const getCoordinates = async (locationName) => {
+  // If real geocoding is enabled, use OpenStreetMap Nominatim
+  if (process.env.USE_REAL_PLACES === 'true') {
+    try {
+      const cacheKey = `q:${locationName}`
+      const cached = cacheStore.geocode.get(cacheKey)
+      if (cached && isFresh(cached.ts, TTL_MS)) return cached.value
+      const q = encodeURIComponent(locationName)
+      const url = `https://nominatim.openstreetmap.org/search?format=json&q=${q}&limit=1`
+      const res = await fetch(url, { headers: { 'User-Agent': 'VitalRoute/1.0 (hackathon-demo)' } })
+      if (res.ok) {
+        const data = await res.json()
+        if (Array.isArray(data) && data[0]) {
+          const value = { lat: parseFloat(data[0].lat), lon: parseFloat(data[0].lon) }
+          cacheStore.geocode.set(cacheKey, { value, ts: now() })
+          return value
+        }
+      }
+    } catch (e) {
+      console.warn('Nominatim geocoding failed, falling back to static mapping:', e.message)
+    }
+  }
+  const key = (locationName || '').toLowerCase().trim()
+  if (key.includes('ghaziabad')) return { lat: 28.66, lon: 77.44 }
+  if (key.includes('delhi')) return { lat: 28.61, lon: 77.20 }
+  if (key.includes('noida')) return { lat: 28.57, lon: 77.32 }
+  if (key.includes('gurugram') || key.includes('gurgaon')) return { lat: 28.46, lon: 77.03 }
+  return { lat: 28.61, lon: 77.21 }
+}
+
+const haversineKm = (lat1, lon1, lat2, lon2) => {
+  const R = 6371
+  const dLat = (lat2 - lat1) * Math.PI / 180
+  const dLon = (lon2 - lon1) * Math.PI / 180
+  const a = Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLon/2)**2
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a))
+  return R * c
+}
+
+const deriveSpecialty = (symptom) => {
+  const s = (symptom || '').toLowerCase()
+  if (s.includes('chest') || s.includes('heart') || s.includes('cardiac')) return 'Cardiology'
+  if (s.includes('breath') || s.includes('cough') || s.includes('respir')) return 'Pulmonology'
+  if (s.includes('injury') || s.includes('trauma') || s.includes('accident')) return 'Trauma Surgery'
+  if (s.includes('head') || s.includes('seizure') || s.includes('stroke')) return 'Neurology'
+  return 'Emergency Medicine'
+}
+
+export const getNearbyRecommendations = async (req, res) => {
+  try {
+    const { origin, patientCondition } = req.body || {}
+    if (!origin || typeof origin !== 'string') {
+      return res.status(400).json({ message: 'origin is required' })
+    }
+
+    const coords = await getCoordinates(origin)
+    const specialty = deriveSpecialty(patientCondition)
+
+    // If real places enabled, query Overpass for hospitals near origin
+    if (process.env.USE_REAL_PLACES === 'true') {
+      try {
+        // Overpass: hospitals within 10km
+        const radius = 10000
+        const overpassKey = `${coords.lat.toFixed(4)},${coords.lon.toFixed(4)},${radius}`
+        let elements
+        const cached = cacheStore.overpass.get(overpassKey)
+        if (cached && isFresh(cached.ts, TTL_MS)) {
+          elements = cached.value
+        } else {
+          const query = `data=[out:json][timeout:25];(
+          node["amenity"="hospital"](around:${radius},${coords.lat},${coords.lon});
+          way["amenity"="hospital"](around:${radius},${coords.lat},${coords.lon});
+          relation["amenity"="hospital"](around:${radius},${coords.lat},${coords.lon});
+        );out center 20;`
+          const url = `https://overpass-api.de/api/interpreter?${query}`
+          const resOverpass = await fetch(url, { headers: { 'User-Agent': 'VitalRoute/1.0 (hackathon-demo)' } })
+          if (!resOverpass.ok) throw new Error(`Overpass ${resOverpass.status}`)
+          const data = await resOverpass.json()
+          elements = Array.isArray(data.elements) ? data.elements : []
+          cacheStore.overpass.set(overpassKey, { value: elements, ts: now() })
+        }
+
+        // Compute ETA using OSRM; fallback to Haversine if OSRM fails
+        const hospitals = elements.map(el => {
+          const lat = el.lat || el.center?.lat
+          const lon = el.lon || el.center?.lon
+          const name = el.tags?.name || 'Unnamed Hospital'
+          if (lat == null || lon == null) return null
+          return { name, lat, lon }
+        }).filter(Boolean)
+
+        const withMetrics = []
+        for (const h of hospitals.slice(0, 20)) {
+          let km = null
+          let etaMin = null
+          try {
+            const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${coords.lon},${coords.lat};${h.lon},${h.lat}?overview=false`
+            const r = await fetch(osrmUrl, { headers: { 'User-Agent': 'VitalRoute/1.0 (hackathon-demo)' } })
+            if (r.ok) {
+              const j = await r.json()
+              const route = j.routes?.[0]
+              if (route) {
+                km = Math.round((route.distance / 1000) * 100) / 100
+                etaMin = Math.round(route.duration / 60)
+              }
+            }
+          } catch {}
+          if (km == null) km = Number(haversineKm(coords.lat, coords.lon, h.lat, h.lon).toFixed(2))
+          withMetrics.push({
+            name: h.name,
+            specialties: ['Emergency Medicine'],
+            distance: km,
+            etaMin: etaMin ?? Math.round((km / 40) * 60),
+            matchLevel: 'High'
+          })
+        }
+
+        const top = withMetrics.sort((a, b) => a.etaMin - b.etaMin).slice(0, 3)
+        return res.json({ success: true, specialty, recommendations: top })
+      } catch (e) {
+        console.warn('Overpass query failed, falling back to mock hospitals:', e.message)
+      }
+    }
+
+    // Fallback: mock hospitals with computed distances
+    const scored = MOCK_HOSPITALS.map(h => {
+      const distance = haversineKm(coords.lat, coords.lon, h.latitude, h.longitude)
+      const hasSpecialty = h.specialties.some(sp => sp.toLowerCase().includes(specialty.toLowerCase()))
+      const matchLevel = hasSpecialty ? 'High' : 'Medium'
+      const sortKey = (hasSpecialty ? 0 : 1) * 1000 + distance
+      return {
+        name: h.name,
+        specialties: h.specialties,
+        distance: Number(distance.toFixed(2)),
+        matchLevel,
+        sortKey
+      }
+    })
+      .sort((a, b) => a.sortKey - b.sortKey)
+      .slice(0, 3)
+      .map(({ sortKey, ...rest }) => rest)
+
+    return res.json({ success: true, specialty, recommendations: scored })
+  } catch (error) {
+    console.error('Nearby recommendations error:', error)
+    res.status(500).json({ message: 'Failed to fetch recommendations', error: error.message })
+  }
+}
+

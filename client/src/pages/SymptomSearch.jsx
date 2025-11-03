@@ -113,11 +113,42 @@ const SymptomSearch = () => {
 
             {results && (
               <div className="space-y-6">
+                {/* Main Summary/Concerns Block */}
+                {(results.summaryTitle || results.briefSummary) && (
+                  <div className="bg-teal-50/70 border border-teal-200 rounded-lg p-5">
+                    <h3 className="font-bold text-[#0A2540] mb-3">{results.summaryTitle || 'Potential Concerns'}</h3>
+                    {Array.isArray(results.briefSummary) && results.briefSummary.length > 0 && (
+                      <ul className="list-disc pl-6 text-gray-700 space-y-2">
+                        {results.briefSummary.map((item, idx) => (
+                          <li key={idx}>{item}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
+
+                {/* Critical Alert/Advice Block */}
+                {results.seekMedicalCheckup && (
+                  <div className="flex items-start gap-3 bg-[#E74C3C] text-white rounded-lg p-4 shadow-sm">
+                    <svg className="w-5 h-5 flex-shrink-0 mt-0.5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                      <path fillRule="evenodd" d="M8.257 3.099c.765-1.36 2.721-1.36 3.486 0l6.518 11.591c.75 1.334-.213 2.985-1.743 2.985H3.482c-1.53 0-2.493-1.651-1.743-2.985L8.257 3.1zM11 14a1 1 0 10-2 0 1 1 0 002 0zm-1-2a1 1 0 01-1-1V8a1 1 0 112 0v3a1 1 0 01-1 1z" clipRule="evenodd" />
+                    </svg>
+                    <p className="font-semibold">{results.seekMedicalCheckup}</p>
+                  </div>
+                )}
+
+                {/* Possible Reasons Block */}
+                {Array.isArray(results.possibleReasons) && results.possibleReasons.length > 0 && (
+                  <div className="border-t pt-4">
+                    <h4 className="text-sm font-semibold text-gray-700 mb-2">Possible reasons</h4>
+                    <p className="text-sm text-gray-700">{results.possibleReasons.join(', ')}</p>
+                  </div>
+                )}
                 {/* Identified Symptoms */}
                 {results.identifiedSymptoms && results.identifiedSymptoms.length > 0 && (
                   <div>
                     <h3 className="font-semibold text-gray-700 mb-3 flex items-center">
-                      <svg className="w-5 h-5 mr-2 text-accent" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <svg className="w-5 h-5 mr-2" style={{ color: '#00C2A8' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
                       </svg>
                       Identified Symptoms
@@ -126,7 +157,8 @@ const SymptomSearch = () => {
                       {results.identifiedSymptoms.map((symptom, index) => (
                         <span
                           key={index}
-                          className="px-3 py-1 bg-accent/10 text-accent-dark rounded-full text-sm font-medium"
+                          className="px-3 py-1 rounded-full text-sm font-medium"
+                          style={{ backgroundColor: '#CCF5EE', color: '#116a5f' }}
                         >
                           {symptom}
                         </span>

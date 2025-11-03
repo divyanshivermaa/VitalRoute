@@ -1,5 +1,35 @@
 import { MOCK_HOSPITALS, MOCK_AMBULANCES } from '../mockData.js'
 
+// Placeholder external API keys
+const MAPBOX_API_KEY = 'PLACEHOLDER_MAPBOX_KEY'
+
+// Geocoding simulation for hackathon
+const getCoordinates = async (locationName) => {
+  const key = (locationName || '').toLowerCase().trim()
+  if (key.includes('ghaziabad')) return { lat: 28.66, lon: 77.44 }
+  if (key.includes('delhi')) return { lat: 28.61, lon: 77.20 }
+  if (key.includes('noida')) return { lat: 28.57, lon: 77.32 }
+  if (key.includes('gurugram') || key.includes('gurgaon')) return { lat: 28.46, lon: 77.03 }
+  // Default: somewhere central Delhi NCR
+  return { lat: 28.61, lon: 77.21 }
+}
+
+// Real-time routing simulation (variable traffic)
+const getTravelTime = async (origin, destination, trafficConditions) => {
+  const timeMin = Math.floor(Math.random() * 20) + 10 // 10-29
+  const distanceKm = Math.round((Math.random() * 15 + 5) * 10) / 10 // 5.0 - 20.0
+  const directions = [
+    'Head north on Main St',
+    'Turn right onto NH48',
+    'Continue straight for 5 km',
+    'Take the exit toward Hospital District',
+    'Arrive at destination'
+  ]
+  const trafficLevels = ['Clear', 'Moderate', 'Heavy']
+  const trafficStatus = trafficLevels[Math.floor(Math.random() * trafficLevels.length)]
+  return { timeMin, distanceKm, directions, trafficStatus }
+}
+
 /**
  * Calculate distance between two coordinates using Haversine formula
  * Returns distance in kilometers
@@ -27,133 +57,62 @@ const calculateDistance = (lat1, lon1, lat2, lon2) => {
  */
 export const optimizeRoute = async (req, res) => {
   try {
-    const { patientLatitude, patientLongitude, requiredSpecialty } = req.body
+    const { origin, priorityLevel, patientCondition } = req.body || {}
 
-    // Validation
-    if (patientLatitude === undefined || patientLongitude === undefined) {
-      return res.status(400).json({
-        message: 'patientLatitude and patientLongitude are required'
-      })
+    if (!origin || typeof origin !== 'string') {
+      return res.status(400).json({ message: 'origin is required' })
     }
 
-    if (typeof patientLatitude !== 'number' || typeof patientLongitude !== 'number') {
-      return res.status(400).json({
-        message: 'patientLatitude and patientLongitude must be numbers'
-      })
-    }
+    // Patient coordinates from origin text
+    const patientCoords = await getCoordinates(origin)
 
-    // Filter available ambulances
-    const availableAmbulances = MOCK_AMBULANCES.filter(amb => amb.status === 'available')
-
+    // Use all mock hospitals; available ambulances only
+    const availableAmbulances = MOCK_AMBULANCES.filter(a => a.status === 'available')
     if (availableAmbulances.length === 0) {
-      return res.status(503).json({
-        message: 'No available ambulances at this time'
-      })
+      return res.status(503).json({ message: 'No available ambulances at this time' })
     }
 
-    // Score each hospital
-    const scoredHospitals = MOCK_HOSPITALS.map(hospital => {
-      // Calculate distance from patient to hospital
-      const distance = calculateDistance(
-        patientLatitude,
-        patientLongitude,
-        hospital.latitude,
-        hospital.longitude
-      )
+    // Determine condition flags
+    const conditionText = (patientCondition || '').toLowerCase()
+    const isCardiac = conditionText.includes('cardiac') || conditionText.includes('heart') || conditionText.includes('chest')
+    const isUrgent = (priorityLevel || '').toLowerCase().includes('urgent') || (priorityLevel || '').toLowerCase().includes('critical')
 
-      // Calculate Suitability Points: +50 if beds > 0 and specialty matches
-      let suitabilityPoints = 0
-      if (hospital.icuBedsAvailable > 0) {
-        if (requiredSpecialty) {
-          // Check if hospital has the required specialty
-          const hasSpecialty = hospital.specialties.some(
-            spec => spec.toLowerCase().includes(requiredSpecialty.toLowerCase()) ||
-                   requiredSpecialty.toLowerCase().includes(spec.toLowerCase())
-          )
-          if (hasSpecialty) {
-            suitabilityPoints = 50
-          }
-        } else {
-          // If no specialty specified, any hospital with beds gets points
-          suitabilityPoints = 50
-        }
+    let best = null
+    for (const hospital of MOCK_HOSPITALS) {
+      // Simulate travel time from patient to hospital
+      const travel = await getTravelTime(patientCoords, { lat: hospital.latitude, lon: hospital.longitude }, {})
+
+      // Suitability bonus
+      let suitability = 0
+      if (hospital.icuBedsAvailable > 0) suitability += 20
+      if (hospital.isTraumaCenter && isUrgent) suitability += 20
+      if (isCardiac && hospital.specialties.some(s => s.toLowerCase().includes('cardio'))) suitability += 25
+      if (isUrgent) suitability += 10
+
+      // Final score: higher is better; we subtract travel time as a penalty
+      const score = suitability - travel.timeMin
+
+      if (!best || score > best.score) {
+        best = { hospital, travel, score }
       }
+    }
 
-      // Calculate Distance Penalty (based on proximity)
-      // Closer hospitals get lower penalties
-      // Using distance * 5 as penalty multiplier (can be adjusted)
-      const distancePenalty = distance * 5
+    // Build response per required structure
+    const response = {
+      estimatedTimeMin: best?.travel.timeMin ?? 18,
+      distanceKm: best?.travel.distanceKm ?? 12.5,
+      trafficStatus: best?.travel.trafficStatus ?? 'Moderate',
+      directions: best?.travel.directions ?? [],
+      hospitalName: best?.hospital.name ?? 'AI-Selected Optimal Hospital',
+      aiRecommendation: isUrgent
+        ? 'Recommended route optimized for urgent case.'
+        : 'Recommended route optimized for medium priority case.'
+    }
 
-      // Calculate final score: Score = Suitability_Points - Distance_Penalty
-      const score = suitabilityPoints - distancePenalty
-
-      return {
-        ...hospital,
-        distance,
-        suitabilityPoints,
-        distancePenalty,
-        score
-      }
-    })
-
-    // Sort by score (highest first)
-    scoredHospitals.sort((a, b) => b.score - a.score)
-
-    // Select the best hospital
-    const chosenHospital = scoredHospitals[0]
-
-    // Find the nearest available ambulance to the patient
-    const ambulanceDistances = availableAmbulances.map(amb => ({
-      ...amb,
-      distance: calculateDistance(
-        patientLatitude,
-        patientLongitude,
-        amb.latitude,
-        amb.longitude
-      )
-    }))
-
-    ambulanceDistances.sort((a, b) => a.distance - b.distance)
-    const chosenAmbulance = ambulanceDistances[0]
-
-    // Calculate estimated time in minutes
-    // Assumption: Average speed of 60 km/h in urban areas
-    // Time = (Distance from patient to ambulance + Distance from patient to hospital) / Speed * 60
-    const distanceToAmbulance = chosenAmbulance.distance
-    const distanceToHospital = chosenHospital.distance
-    const totalDistance = distanceToAmbulance + distanceToHospital
-    const averageSpeed = 60 // km/h
-    const estimatedTimeHours = totalDistance / averageSpeed
-    const estimatedTimeMinutes = Math.round(estimatedTimeHours * 60)
-
-    // Return result
-    res.json({
-      success: true,
-      hospitalName: chosenHospital.name,
-      ambulanceId: chosenAmbulance.id,
-      estimatedTimeMinutes,
-      details: {
-        hospital: {
-          name: chosenHospital.name,
-          id: chosenHospital.id,
-          distance: chosenHospital.distance.toFixed(2),
-          score: chosenHospital.score.toFixed(2),
-          specialties: chosenHospital.specialties,
-          icuBedsAvailable: chosenHospital.icuBedsAvailable
-        },
-        ambulance: {
-          id: chosenAmbulance.id,
-          distance: distanceToAmbulance.toFixed(2)
-        },
-        totalDistance: totalDistance.toFixed(2)
-      }
-    })
+    return res.json(response)
   } catch (error) {
     console.error('Route optimization error:', error)
-    res.status(500).json({
-      message: 'Failed to optimize route',
-      error: error.message
-    })
+    res.status(500).json({ message: 'Failed to optimize route', error: error.message })
   }
 }
 

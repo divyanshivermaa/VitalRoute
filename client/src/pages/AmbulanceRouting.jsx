@@ -1,38 +1,81 @@
-import { useState } from 'react'
-import { ambulanceRoutingService } from '../services/api'
+import { useEffect, useState } from 'react'
+import RecommendationCard from '../components/RecommendationCard'
 
 const AmbulanceRouting = () => {
-  const [formData, setFormData] = useState({
-    origin: '',
-    destination: '',
-    priority: 'medium',
-    patientCondition: ''
-  })
+  const [origin, setOrigin] = useState('')
+  const [destination, setDestination] = useState('')
+  const [priorityLevel, setPriorityLevel] = useState('Medium - Urgent')
+  const [patientCondition, setPatientCondition] = useState('')
   const [loading, setLoading] = useState(false)
-  const [result, setResult] = useState(null)
+  const [routeResult, setRouteResult] = useState(null)
+  const [recommendations, setRecommendations] = useState(null)
+  const [selectedHospital, setSelectedHospital] = useState(null)
   const [error, setError] = useState(null)
 
-  const handleChange = (e) => {
-    setFormData({
-      ...formData,
-      [e.target.name]: e.target.value
-    })
-  }
+  const handleOriginChange = (e) => setOrigin(e.target.value)
+  const handleDestinationChange = (e) => setDestination(e.target.value)
+  const handlePriorityChange = (e) => setPriorityLevel(e.target.value)
+  const handleConditionChange = (e) => setPatientCondition(e.target.value)
 
-  const handleSubmit = async (e) => {
+  const handleRouteOptimization = async (e) => {
     e.preventDefault()
     setLoading(true)
     setError(null)
-    setResult(null)
+    setRouteResult(null)
 
     try {
-      const response = await ambulanceRoutingService.optimizeRoute(formData)
-      setResult(response.data)
+      const res = await fetch('/api/route/optimize', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ origin, destination, priorityLevel, patientCondition })
+      })
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}))
+        throw new Error(data.message || 'Request failed')
+      }
+      const data = await res.json()
+      setRouteResult(data)
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to optimize route. Please try again.')
+      setError(err.message || 'Failed to optimize route. Please try again.')
     } finally {
       setLoading(false)
     }
+  }
+
+  // Debounced recommendation fetching when patientCondition changes
+  useEffect(() => {
+    if (!patientCondition || patientCondition.trim().length < 2) {
+      setRecommendations(null)
+      return
+    }
+    const controller = new AbortController()
+    const t = setTimeout(async () => {
+      try {
+        const res = await fetch('/api/get_recommendations', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ origin, patientCondition }),
+          signal: controller.signal
+        })
+        if (!res.ok) throw new Error('Failed to fetch recommendations')
+        const data = await res.json()
+        setRecommendations(data.recommendations || [])
+      } catch (e) {
+        if (e.name !== 'AbortError') {
+          // Silently ignore in UI, optional: setError
+        }
+      }
+    }, 500)
+    return () => { clearTimeout(t); controller.abort() }
+  }, [patientCondition, origin])
+
+  // When a recommendation card is selected, set destination and trigger booking
+  const handleSelectRecommendation = async (hospital) => {
+    setSelectedHospital(hospital)
+    setDestination(hospital.name)
+    // trigger immediate optimization
+    // simulate a direct booking: call the same handler used by the form
+    await handleRouteOptimization({ preventDefault: () => {} })
   }
 
   return (
@@ -46,7 +89,7 @@ const AmbulanceRouting = () => {
         {/* Form Section */}
         <div className="card">
           <h2 className="text-2xl font-bold text-primary mb-6">Route Request</h2>
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={handleRouteOptimization} className="space-y-4">
             <div>
               <label className="block text-gray-700 font-semibold mb-2">
                 Origin Location
@@ -54,8 +97,8 @@ const AmbulanceRouting = () => {
               <input
                 type="text"
                 name="origin"
-                value={formData.origin}
-                onChange={handleChange}
+                value={origin}
+                onChange={handleOriginChange}
                 className="input-field"
                 placeholder="e.g., 123 Main St, City"
                 required
@@ -69,8 +112,8 @@ const AmbulanceRouting = () => {
               <input
                 type="text"
                 name="destination"
-                value={formData.destination}
-                onChange={handleChange}
+                value={destination}
+                onChange={handleDestinationChange}
                 className="input-field"
                 placeholder="e.g., General Hospital, City"
                 required
@@ -82,15 +125,15 @@ const AmbulanceRouting = () => {
                 Priority Level
               </label>
               <select
-                name="priority"
-                value={formData.priority}
-                onChange={handleChange}
+                name="priorityLevel"
+                value={priorityLevel}
+                onChange={handlePriorityChange}
                 className="input-field"
               >
-                <option value="low">Low - Non-Emergency</option>
-                <option value="medium">Medium - Urgent</option>
-                <option value="high">High - Critical</option>
-                <option value="critical">Critical - Life-Threatening</option>
+                <option value="Low - Non-Emergency">Low - Non-Emergency</option>
+                <option value="Medium - Urgent">Medium - Urgent</option>
+                <option value="High - Critical">High - Critical</option>
+                <option value="Critical - Life-Threatening">Critical - Life-Threatening</option>
               </select>
             </div>
 
@@ -100,8 +143,8 @@ const AmbulanceRouting = () => {
               </label>
               <textarea
                 name="patientCondition"
-                value={formData.patientCondition}
-                onChange={handleChange}
+                value={patientCondition}
+                onChange={handleConditionChange}
                 className="input-field"
                 rows="3"
                 placeholder="Brief description of patient condition..."
@@ -127,7 +170,15 @@ const AmbulanceRouting = () => {
         {/* Results Section */}
         <div className="card">
           <h2 className="text-2xl font-bold text-primary mb-6">Route Results</h2>
-          {!result && !loading && (
+          {recommendations && recommendations.length > 0 && (
+            <div className="mb-6 space-y-3">
+              <h3 className="font-semibold text-gray-700">Recommended Hospitals</h3>
+              {recommendations.map((h, idx) => (
+                <RecommendationCard key={idx} hospital={h} onSelect={handleSelectRecommendation} />
+              ))}
+            </div>
+          )}
+          {!routeResult && !loading && (
             <div className="text-center text-gray-500 py-12">
               <svg className="w-16 h-16 mx-auto mb-4 text-gray-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
@@ -143,34 +194,34 @@ const AmbulanceRouting = () => {
             </div>
           )}
 
-          {result && (
+          {routeResult && (
             <div className="space-y-4">
               <div className="bg-accent/10 border border-accent rounded-lg p-4">
                 <div className="flex justify-between items-center mb-2">
                   <span className="font-semibold text-gray-700">Estimated Time</span>
-                  <span className="text-2xl font-bold text-accent">{result.estimatedTime} min</span>
+                  <span className="text-2xl font-bold text-accent">{routeResult.estimatedTimeMin} min</span>
                 </div>
                 <div className="flex justify-between items-center mb-2">
                   <span className="font-semibold text-gray-700">Distance</span>
-                  <span className="text-lg font-bold text-primary">{result.distance} km</span>
+                  <span className="text-lg font-bold text-primary">{routeResult.distanceKm} km</span>
                 </div>
                 <div className="flex justify-between items-center">
                   <span className="font-semibold text-gray-700">Traffic Status</span>
                   <span className={`px-3 py-1 rounded-full text-sm font-semibold ${
-                    result.trafficStatus === 'Clear' ? 'bg-green-100 text-green-800' :
-                    result.trafficStatus === 'Moderate' ? 'bg-yellow-100 text-yellow-800' :
+                    routeResult.trafficStatus === 'Clear' ? 'bg-green-100 text-green-800' :
+                    routeResult.trafficStatus === 'Moderate' ? 'bg-yellow-100 text-yellow-800' :
                     'bg-red-100 text-red-800'
                   }`}>
-                    {result.trafficStatus}
+                    {routeResult.trafficStatus}
                   </span>
                 </div>
               </div>
 
-              {result.routeSteps && result.routeSteps.length > 0 && (
+              {routeResult.directions && routeResult.directions.length > 0 && (
                 <div>
                   <h3 className="font-semibold text-gray-700 mb-3">Route Directions</h3>
                   <ol className="space-y-2">
-                    {result.routeSteps.map((step, index) => (
+                    {routeResult.directions.map((step, index) => (
                       <li key={index} className="flex items-start space-x-3">
                         <span className="flex-shrink-0 w-6 h-6 bg-accent text-white rounded-full flex items-center justify-center text-sm font-bold">
                           {index + 1}
@@ -182,25 +233,16 @@ const AmbulanceRouting = () => {
                 </div>
               )}
 
-              {result.alternativeRoutes && result.alternativeRoutes.length > 0 && (
+              {routeResult.hospitalName && (
                 <div className="mt-6 pt-6 border-t">
-                  <h3 className="font-semibold text-gray-700 mb-3">Alternative Routes</h3>
-                  <div className="space-y-2">
-                    {result.alternativeRoutes.map((route, index) => (
-                      <div key={index} className="bg-gray-50 p-3 rounded-lg">
-                        <div className="flex justify-between items-center">
-                          <span className="text-gray-700">{route.description}</span>
-                          <span className="font-semibold text-accent">{route.time} min</span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+                  <h3 className="font-semibold text-gray-700 mb-2">Selected Hospital</h3>
+                  <p className="text-gray-700">{routeResult.hospitalName}</p>
                 </div>
               )}
 
               <div className="mt-6 pt-6 border-t">
                 <h3 className="font-semibold text-gray-700 mb-2">AI Recommendations</h3>
-                <p className="text-gray-600 text-sm">{result.recommendations || 'No additional recommendations at this time.'}</p>
+                <p className="text-gray-600 text-sm">{routeResult.aiRecommendation || 'No additional recommendations at this time.'}</p>
               </div>
             </div>
           )}
