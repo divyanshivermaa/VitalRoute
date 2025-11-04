@@ -7,6 +7,7 @@ const apiClient = axios.create({
   headers: {
     'Content-Type': 'application/json',
   },
+  withCredentials: true,
 })
 
 // Ambulance Routing Service
@@ -23,6 +24,17 @@ export const symptomSearchService = {
     const response = await apiClient.post('/symptom-search', { query })
     return response
   },
+}
+
+// Auth Service
+export const authService = {
+  signupInitiate: (payload) => apiClient.post('/auth/signup/initiate', payload),
+  signupVerify: (payload) => apiClient.post('/auth/signup/verify', payload),
+  login: (payload) => apiClient.post('/auth/login', payload),
+  me: () => apiClient.get('/auth/me'),
+  logout: () => apiClient.post('/auth/logout'),
+  forgotInitiate: (payload) => apiClient.post('/auth/forgot/initiate', payload),
+  forgotVerify: (payload) => apiClient.post('/auth/forgot/verify', payload),
 }
 
 export default apiClient
