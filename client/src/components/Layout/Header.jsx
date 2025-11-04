@@ -1,6 +1,10 @@
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
+import { useAuth } from '../../context/AuthContext'
 
 const Header = () => {
+  const { user, logout } = useAuth()
+  const navigate = useNavigate()
+  const handleLogout = async () => { await logout(); navigate('/') }
   return (
     <header className="bg-primary shadow-lg sticky top-0 z-50">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -38,6 +42,24 @@ const Header = () => {
             >
               Symptom Search
             </Link>
+            {!user ? (
+              <Link
+                to="/login"
+                className="text-gray-300 hover:text-white transition-colors duration-200 font-medium"
+              >
+                Account
+              </Link>
+            ) : (
+              <div className="relative group">
+                <button className="text-gray-300 hover:text-white transition-colors duration-200 font-medium">
+                  Account
+                </button>
+                <div className="absolute right-0 mt-2 hidden group-hover:block bg-white rounded shadow-lg min-w-[160px] py-2">
+                  <Link to="/profile" className="block px-4 py-2 text-gray-700 hover:bg-gray-100">My Profile</Link>
+                  <button onClick={handleLogout} className="w-full text-left px-4 py-2 text-gray-700 hover:bg-gray-100">Logout</button>
+                </div>
+              </div>
+            )}
           </nav>
 
           {/* Mobile Menu Button */}

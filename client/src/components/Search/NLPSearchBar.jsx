@@ -79,7 +79,7 @@ const NLPSearchBar = ({ onSearch, onSpecialtyMatch }) => {
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Describe symptoms in natural language..."
+            placeholder="Describe symptoms in natural language (e.g., chest pain, numbness)..."
             className="w-full px-6 py-4 pr-14 border-2 border-gray-300 rounded-lg focus:ring-2 focus:ring-accent focus:border-accent outline-none transition-all text-gray-900 placeholder-gray-500"
             disabled={loading}
           />

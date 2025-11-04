@@ -1,10 +1,13 @@
 import express from 'express'
 import cors from 'cors'
 import dotenv from 'dotenv'
+import session from 'express-session'
+import cookieParser from 'cookie-parser'
 import connectDB from '../config/db.js'
 import ambulanceRoutingRoutes from '../routes/ambulanceRouting.js'
 import symptomSearchRoutes from '../routes/symptomSearch.js'
 import aiRoutes from './routes/aiRoutes.js'
+import authRoutes from './routes/authRoutes.js'
 
 dotenv.config()
 
@@ -15,9 +18,22 @@ const PORT = process.env.PORT || 5000
 connectDB()
 
 // Middleware
-app.use(cors())
+app.use(cors({ origin: true, credentials: true }))
 app.use(express.json())
 app.use(express.urlencoded({ extended: true }))
+app.use(cookieParser(process.env.COOKIE_SECRET || 'dev-secret'))
+app.use(session({
+  name: 'vr.sid',
+  secret: process.env.SESSION_SECRET || 'dev-session',
+  resave: false,
+  saveUninitialized: false,
+  cookie: {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    maxAge: 7 * 24 * 60 * 60 * 1000,
+  },
+}))
 
 // Health check
 app.get('/api/health', (req, res) => {
@@ -28,6 +44,7 @@ app.get('/api/health', (req, res) => {
 app.use('/api/ambulance-routing', ambulanceRoutingRoutes)
 app.use('/api/symptom-search', symptomSearchRoutes)
 app.use('/api', aiRoutes)
+app.use('/api/auth', authRoutes)
 
 // Error handling middleware
 app.use((err, req, res, next) => {
