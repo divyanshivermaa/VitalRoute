@@ -127,13 +127,13 @@ const SymptomSearch = () => {
                   </div>
                 )}
 
-                {/* Critical Alert/Advice Block */}
-                {results.seekMedicalCheckup && (
+                {/* Critical Alert/Advice Block: show only when severity is High or Critical */}
+                {(results.severity === 'High' || results.severity === 'Critical') && (
                   <div className="flex items-start gap-3 bg-[#E74C3C] text-white rounded-lg p-4 shadow-sm">
                     <svg className="w-5 h-5 flex-shrink-0 mt-0.5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
                       <path fillRule="evenodd" d="M8.257 3.099c.765-1.36 2.721-1.36 3.486 0l6.518 11.591c.75 1.334-.213 2.985-1.743 2.985H3.482c-1.53 0-2.493-1.651-1.743-2.985L8.257 3.1zM11 14a1 1 0 10-2 0 1 1 0 002 0zm-1-2a1 1 0 01-1-1V8a1 1 0 112 0v3a1 1 0 01-1 1z" clipRule="evenodd" />
                     </svg>
-                    <p className="font-semibold">{results.seekMedicalCheckup}</p>
+                    <p className="font-semibold">Yes, advise seeking professional help immediately.</p>
                   </div>
                 )}
 

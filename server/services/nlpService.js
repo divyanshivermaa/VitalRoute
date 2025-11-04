@@ -7,6 +7,10 @@
  * - Severity assessment
  */
 
+import { GoogleGenerativeAI } from '@google/generative-ai'
+const genAI = process.env.GOOGLE_API_KEY ? new GoogleGenerativeAI(process.env.GOOGLE_API_KEY) : null
+const geminiModel = genAI ? genAI.getGenerativeModel({ model: 'gemini-2.5-flash-latest' }) : null
+
 /**
  * Placeholder function for NLP API call (e.g., OpenAI, healthcare NLP service)
  * In production, this would use OpenAI API, healthcare-specific NLP models, etc.
@@ -87,25 +91,59 @@ const extractMedicalEntities = (query) => {
 }
 
 /**
- * Placeholder function for sentiment/severity analysis
+ * Severity analysis with weighted risk heuristics
  */
 const analyzeSentiment = (query) => {
-    // PLACEHOLDER: Use sentiment analysis model
-    const lowerQuery = query.toLowerCase()
-    const criticalKeywords = ['severe', 'severe', 'critical', 'emergency', 'unbearable', 'extreme']
-    const urgentKeywords = ['bad', 'worse', 'getting worse', 'urgent', 'immediate']
+    const text = (query || '').toLowerCase()
 
-    if (criticalKeywords.some(keyword => lowerQuery.includes(keyword))) {
-        return { severity: 'Critical', confidence: 0.9 }
-    }
-    if (urgentKeywords.some(keyword => lowerQuery.includes(keyword))) {
-        return { severity: 'High', confidence: 0.75 }
-    }
-    if (lowerQuery.includes('moderate') || lowerQuery.includes('some')) {
-        return { severity: 'Moderate', confidence: 0.6 }
+    // High-risk clinical terms and red flags (weighted)
+    const weights = [
+        { kw: ['cardiac arrest', 'heart attack', 'myocardial infarction', 'stroke', 'anaphylaxis', 'sepsis'], w: 10 },
+        { kw: ['unconscious', 'not breathing', 'no pulse', 'cyanosis'], w: 10 },
+        { kw: ['severe chest pain', 'crushing chest pain', 'radiating to arm', 'radiating to jaw'], w: 8 },
+        { kw: ['shortness of breath', 'difficulty breathing', "can't breathe", 'cant breathe', 'wheezing severe'], w: 7 },
+        { kw: ['heavy bleeding', 'profuse bleeding', "bleeding won't stop", 'bleeding wont stop'], w: 7 },
+        { kw: ['head injury', 'loss of consciousness', 'confusion sudden', 'slurred speech', 'facial droop', 'weakness one side'], w: 8 },
+        // Neurological hemorrhage specific terms
+        { kw: ['brain hemorrhage', 'brain haemorrhage', 'intracranial hemorrhage', 'intracranial haemorrhage', 'brain bleed', 'subarachnoid hemorrhage', 'subdural hematoma', 'epidural hematoma'], w: 10 },
+        { kw: ['poisoning', 'overdose'], w: 7 },
+        { kw: ['high fever', 'fever 103', 'fever 104', 'very high fever'], w: 4 },
+        // Hepatic severe conditions
+        { kw: ['acute liver failure', 'hepatic failure', 'hepatic encephalopathy', 'gi bleeding with liver disease'], w: 8 },
+        { kw: ['liver infection', 'hepatitis with jaundice', 'severe jaundice'], w: 5 },
+        // Oncology: escalate when acute red flags present; baseline elevate for cancer mentions
+        { kw: ['metastatic cancer', 'cancer with severe pain', 'cancer with bleeding', 'neutropenic fever'], w: 8 },
+        { kw: ['cancer', 'malignancy', 'tumor'], w: 3 },
+        { kw: ['severe', 'unbearable', 'excruciating', 'extreme'], w: 5 },
+        { kw: ['critical', 'emergency', 'urgent'], w: 4 },
+        { kw: ['worse', 'getting worse', 'worsening'], w: 3 },
+        { kw: ['chest pain', 'palpitations', 'irregular heartbeat'], w: 3 }
+    ]
+
+    let score = 0
+    for (const group of weights) {
+        for (const k of group.kw) {
+            if (text.includes(k)) score += group.w
+        }
     }
 
-    return { severity: 'Low', confidence: 0.5 }
+    // Modifiers
+    if (/(sudden(ly)?|all of a sudden)/.test(text)) score += 2
+    if (/(faint(ed)?|dizzy|collapse(d)?)/.test(text)) score += 2
+    if (/(for|since)\s+\d+\s*(hour|hours)/.test(text)) score += 1
+
+    // Downgrade if explicitly mild, but not below zero
+    if (/(mild|slight|a little)/.test(text)) score = Math.max(0, score - 2)
+    if (/moderate/.test(text)) score = Math.max(score, 2)
+
+    // Map score to severity
+    let severity = 'Low'
+    if (score >= 9) severity = 'Critical'
+    else if (score >= 5) severity = 'High'
+    else if (score >= 2) severity = 'Moderate'
+
+    const confidence = Math.min(0.55 + score / 12, 0.95)
+    return { severity, confidence }
 }
 
 /**
@@ -197,13 +235,56 @@ export const analyzeSymptoms = async (query) => {
         // Step 1: Analyze symptoms with NLP
         const nlpResult = await analyzeSymptomsWithNLP(query)
 
-        // Step 2: Determine severity
-        const severity = nlpResult.sentiment.severity
-        const severityExplanation =
-            severity === 'Critical' ? 'Symptoms indicate a potentially life-threatening condition requiring immediate emergency care.' :
-                severity === 'High' ? 'Symptoms are serious and require urgent medical attention.' :
-                    severity === 'Moderate' ? 'Symptoms should be evaluated by a healthcare professional soon.' :
-                        'Symptoms are mild but should be monitored.'
+        // Step 2: Determine severity (Gemini if available; fallback to heuristic)
+        let severity = nlpResult.sentiment.severity
+        let severityExplanation = 'Symptoms are mild but should be monitored.'
+        let criticalScore =
+            severity === 'Critical' ? 90 :
+                severity === 'High' ? 70 :
+                    severity === 'Moderate' ? 40 : 15
+        let diseases = []
+        if (geminiModel) {
+            const prompt = `You are a clinical triage assistant. Given the patient's free-text symptoms, produce a structured triage assessment.\n\nReturn ONLY strict JSON (no prose):\n{\n  "severity": "Critical | High | Moderate | Low",\n  "explanation": "short reason",\n  "criticalScore": 0-100 integer (higher means more critical),\n  "diseases": [\n    { "name": "string", "probability": 0-1 number },\n    { "name": "string", "probability": 0-1 number },\n    { "name": "string", "probability": 0-1 number }\n  ]\n}\n\nSymptoms: ${query}`
+            try {
+                const result = await geminiModel.generateContent(prompt)
+                const resp = await result.response
+                const text = resp.text().trim()
+                const json = JSON.parse(text)
+                severity = json.severity
+                severityExplanation = json.explanation || severityExplanation
+                if (Number.isFinite(json.criticalScore)) {
+                    criticalScore = Math.max(0, Math.min(100, Math.round(json.criticalScore)))
+                }
+                if (Array.isArray(json.diseases)) {
+                    diseases = json.diseases
+                        .filter(d => d && typeof d.name === 'string')
+                        .slice(0, 5)
+                }
+            } catch (e) {
+                console.error('Google API call or JSON parsing failed:', e)
+                severity = nlpResult.sentiment.severity
+                severityExplanation =
+                    severity === 'Critical' ? 'Symptoms indicate a potentially life-threatening condition requiring immediate emergency care.' :
+                        severity === 'High' ? 'Symptoms are serious and require urgent medical attention.' :
+                            severity === 'Moderate' ? 'Symptoms should be evaluated by a healthcare professional soon.' :
+                                'Symptoms are mild but should be monitored.'
+                criticalScore =
+                    severity === 'Critical' ? 90 :
+                        severity === 'High' ? 70 :
+                            severity === 'Moderate' ? 40 : 15
+            }
+        } else {
+            severity = nlpResult.sentiment.severity
+            severityExplanation =
+                severity === 'Critical' ? 'Symptoms indicate a potentially life-threatening condition requiring immediate emergency care.' :
+                    severity === 'High' ? 'Symptoms are serious and require urgent medical attention.' :
+                        severity === 'Moderate' ? 'Symptoms should be evaluated by a healthcare professional soon.' :
+                            'Symptoms are mild but should be monitored.'
+            criticalScore =
+                severity === 'Critical' ? 90 :
+                    severity === 'High' ? 70 :
+                        severity === 'Moderate' ? 40 : 15
+        }
 
         // Step 3: Find matching facilities
         const recommendedFacilities = await findMatchingFacilities(
@@ -231,6 +312,8 @@ export const analyzeSymptoms = async (query) => {
             identifiedSymptoms: nlpResult.symptoms,
             severity,
             severityExplanation,
+            criticalScore,
+            diseases,
             recommendedFacilities,
             suggestedActions,
             insights,
