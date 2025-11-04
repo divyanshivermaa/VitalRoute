@@ -54,6 +54,21 @@ const RecommendationCard = ({ hospital = {}, onSelect = () => {} }) => {
       <div className="flex items-center justify-between mb-2">
         <h4 className="text-lg font-semibold text-primary">{hospital.Hospital_Name || 'Hospital'}</h4>
         <div className="flex items-center space-x-2">
+          {hospital.pincode_match && (
+            <span className="px-2 py-1 rounded text-xs font-semibold bg-green-50 text-green-800">
+              Same Pincode
+            </span>
+          )}
+          {hospital.area_match && !hospital.pincode_match && (
+            <span className="px-2 py-1 rounded text-xs font-semibold bg-yellow-50 text-yellow-800">
+              Same Area
+            </span>
+          )}
+          {hospital.nearby_fallback && (
+            <span className="px-2 py-1 rounded text-xs font-semibold bg-orange-50 text-orange-800">
+              Nearby
+            </span>
+          )}
           <span className="px-2 py-1 rounded text-xs font-semibold bg-blue-50 text-blue-800">
             {hospital.Hospital_Category || 'General'}
           </span>
@@ -71,7 +86,7 @@ const RecommendationCard = ({ hospital = {}, onSelect = () => {} }) => {
       )}
       
       <div className="text-sm text-gray-700 flex items-center justify-between">
-        <span><span className="font-medium">Distance:</span> {hospital.distance_km?.toFixed(2) || 'N/A'} km</span>
+        <span><span className="font-medium">Distance:</span> {hospital.real_distance_km?.toFixed(2) || hospital.distance_km?.toFixed(2) || 'N/A'} km</span>
         <div className="flex space-x-2">
           <span className="text-xs text-green-700 bg-green-50 px-2 py-1 rounded">
             {hospital.general_beds_free || 0} General

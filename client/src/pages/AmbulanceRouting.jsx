@@ -9,13 +9,14 @@ const AmbulanceRouting = () => {
   const [loading, setLoading] = useState(false)
   const [routeResult, setRouteResult] = useState(null)
   const [userLocation, setUserLocation] = useState(null);
-  const [hospitals, setHospitals] = useState([]);
   const [error, setError] = useState('');
+  const [info, setInfo] = useState('');
   const [city, setCity] = useState('');
   const [pincode, setPincode] = useState('');
   const [isUsingGPS, setIsUsingGPS] = useState(true);
   const [geoDenied, setGeoDenied] = useState(false)
   const [manualOriginMode, setManualOriginMode] = useState(false)
+  const [hospitals, setHospitals] = useState([]);
   const [recommendations, setRecommendations] = useState([]);
   const [selectedHospital, setSelectedHospital] = useState(null);
 
@@ -226,10 +227,10 @@ const AmbulanceRouting = () => {
       : 'This hospital appears to be a good choice based on available information.';
   };
 
-  // Function to fetch hospitals from the Python backend
+  // Function to fetch hospitals from the backend
   const fetchHospitals = async (lat, lon, pincode = null) => {
     try {
-      let url = `http://localhost:8000/api/data/hospitals?lat=${lat}&lon=${lon}`;
+      let url = `http://localhost:5000/api/hospitals/recommendations?lat=${lat}&lng=${lon}`;
       if (pincode) {
         url += `&pincode=${pincode}`;
       }
@@ -238,7 +239,8 @@ const AmbulanceRouting = () => {
       if (!response.ok) {
         throw new Error('Failed to fetch hospital data');
       }
-      return await response.json();
+      const data = await response.json();
+      return data.data || [];
     } catch (error) {
       console.error('Error fetching hospitals:', error);
       throw error;
@@ -249,6 +251,7 @@ const AmbulanceRouting = () => {
     e.preventDefault();
     setLoading(true);
     setError(null);
+    setInfo(null);
     setRouteResult(null);
     setBookingStep('idle');
 
@@ -312,7 +315,19 @@ const AmbulanceRouting = () => {
       const hospitals = await fetchHospitals(searchLocation.lat, searchLocation.lng, foundPincode);
       
       if (!hospitals || hospitals.length === 0) {
-        throw new Error('No hospitals found near the specified location. Please try a different location.');
+        if (foundPincode) {
+          throw new Error(`No hospitals found for pincode ${foundPincode}. Please try a different pincode or search by city name.`);
+        } else {
+          throw new Error('No hospitals found near the specified location. Please try a different location.');
+        }
+      }
+      
+      // Check if we're showing nearby hospitals (no exact pincode match)
+      const hasNearbyFallback = hospitals.some(h => h.nearby_fallback);
+      
+      // Show info message if showing nearby hospitals
+      if (hasNearbyFallback && foundPincode) {
+        setInfo(`No hospitals found exactly at pincode ${foundPincode}. Showing nearby hospitals within 30km.`);
       }
       
       // Process hospitals - calculate distance and add availability

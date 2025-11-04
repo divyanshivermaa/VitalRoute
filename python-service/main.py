@@ -68,7 +68,8 @@ async def get_nearby_hospitals(
             hospital_df,
             user_lat=lat,
             user_lon=lon,
-            search_radius=radius
+            search_radius=radius,
+            pincode=pincode
         )
         
         return results

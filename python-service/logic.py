@@ -1,4 +1,5 @@
-import numpy as np
+import random
+import math
 import pandas as pd
 from haversine import haversine, Unit
 from typing import List, Dict, Optional
@@ -21,7 +22,7 @@ def predict_availability(hospital_id) -> Dict[str, int]:
     Returns:
         Dictionary with bed availability information
     """
-    np.random.seed()
+    random.seed()
     
     try:
         # Generate a consistent hash if hospital_id is not None, otherwise use a random value
@@ -31,15 +32,15 @@ def predict_availability(hospital_id) -> Dict[str, int]:
             hashed = hash(str(hospital_id)) % 100
         else:
             # If no hospital_id, use a random value
-            hashed = np.random.randint(0, 100)
+            hashed = random.randint(0, 100)
             
         # Calculate base values with some randomness but consistent for same hospital_id
         general_base = 15 + (hashed % 10)  # Between 15-24
         icu_base = 5 + (hashed % 5)       # Between 5-9
         
         # Add some randomness that changes with each call
-        general_random = np.random.randint(-5, 10)  # Smaller range for less fluctuation
-        icu_random = np.random.randint(-2, 3)      # Even smaller range for ICU
+        general_random = random.randint(-5, 10)  # Smaller range for less fluctuation
+        icu_random = random.randint(-2, 3)      # Even smaller range for ICU
         
         return {
             'general_beds_free': max(0, general_base + general_random),
@@ -50,8 +51,8 @@ def predict_availability(hospital_id) -> Dict[str, int]:
         # Fallback in case of any error
         print(f"Warning in predict_availability: {str(e)}")
         return {
-            'general_beds_free': max(0, 15 + np.random.randint(-5, 10)),
-            'icu_beds_free': max(0, 5 + np.random.randint(-2, 5))
+            'general_beds_free': max(0, 15 + random.randint(-5, 10)),
+            'icu_beds_free': max(0, 5 + random.randint(-2, 5))
         }
 
 # --- Main Logic Function ---
@@ -77,37 +78,54 @@ def filter_and_augment(df: pd.DataFrame, user_lat: float, user_lon: float, searc
     df['Pincode_str'] = df['Pincode'].astype(str).str.split('.').str[0]
 
     if pincode and len(pincode) == 6:
-        # Filter strictly by the 6-digit Pincode
-        initial_filter_df = df[df['Pincode_str'] == pincode].copy()
+        # First, try exact pincode match
+        pincode_hospitals = df[df['Pincode_str'] == pincode].copy()
+        
+        if not pincode_hospitals.empty:
+            # If we have hospitals with exact pincode, use only those
+            df_filtered = pincode_hospitals
+            pincode_priority = True
+        else:
+            # If no exact match, try same area code (first 3 digits)
+            area_code = pincode[:3]
+            area_hospitals = df[df['Pincode_str'].str.startswith(area_code)].copy()
+            
+            if not area_hospitals.empty:
+                # Use hospitals from same area
+                df_filtered = area_hospitals
+                pincode_priority = True
+            else:
+                # If no area match, use all hospitals but mark as no pincode match
+                df_filtered = df.copy()
+                pincode_priority = False
     else:
-        # Fallback: Use the entire dataset if Pincode is invalid or missing
-        initial_filter_df = df.copy()
-
-    # If no results found with Pincode, fallback to a broader State/District search (optional)
-    # For now, we proceed with whatever we have:
-    if initial_filter_df.empty:
-        return []
+        # If no pincode provided, use location-based search
+        df_filtered = df.copy()
+        pincode_priority = False
 
     # --- Step 2: Calculate Distance and Apply Geo-Filter ---
-
+    
     # Calculate distance for all filtered records
-    initial_filter_df['distance'] = initial_filter_df.apply(
+    df_filtered['distance'] = df_filtered.apply(
         lambda row: calculate_distance(user_lat, user_lon, row['lat'], row['lon']), 
         axis=1
     )
     
-    # Apply the search radius filter (e.g., within 30km)
-    final_results_df = initial_filter_df[initial_filter_df['distance'] <= search_radius].copy()
+    # Apply the search radius filter
+    df_filtered = df_filtered[df_filtered['distance'] <= search_radius].copy()
+    
+    if df_filtered.empty:
+        return []
     
     # Sort results by the calculated distance (closest first)
-    final_results_df.sort_values(by='distance', inplace=True)
+    df_filtered.sort_values(by='distance', inplace=True)
 
     # --- Step 3: Augment and Limit Results ---
     
     results = []
     
     # Use .head(5) to limit the output to the closest 5 hospitals
-    for index, row in final_results_df.head(5).iterrows(): 
+    for index, row in df_filtered.head(5).iterrows(): 
         beds = predict_availability(int(row['Sr_No']))
         
         # Structure the final data payload
@@ -118,7 +136,12 @@ def filter_and_augment(df: pd.DataFrame, user_lat: float, user_lon: float, searc
             "real_distance_km": round(row['distance'], 2),
             "general_beds_free": beds['general_beds_free'],
             "icu_beds_free": beds['icu_beds_free'],
-            "Sr_No": int(row['Sr_No'])
+            "Sr_No": int(row['Sr_No']),
+            "Pincode": row.get('Pincode', ''),
+            "Contact": row.get('Telephone', row.get('Mobile_Number', '')),
+            "pincode_match": pincode_priority and (row.get('Pincode_str', '') == pincode),
+            "area_match": pincode_priority and (row.get('Pincode_str', '').startswith(pincode[:3]) if pincode else False),
+            "nearby_fallback": not pincode_priority
         }
         results.append(hospital_data)
 
