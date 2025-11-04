@@ -3,13 +3,18 @@ import cors from 'cors'
 import dotenv from 'dotenv'
 import session from 'express-session'
 import cookieParser from 'cookie-parser'
+import path from 'path'
 import connectDB from '../config/db.js'
 import ambulanceRoutingRoutes from '../routes/ambulanceRouting.js'
 import symptomSearchRoutes from '../routes/symptomSearch.js'
 import aiRoutes from './routes/aiRoutes.js'
 import authRoutes from './routes/authRoutes.js'
+import hospitalRoutes from './routes/hospitalRoutes.js'
 
-dotenv.config()
+const envPath = path.resolve(process.cwd(), '.env');
+dotenv.config({ path: envPath });
+console.log('[DEBUG] MONGO_URI:', process.env.MONGO_URI);
+console.log('[DEBUG] NODE_ENV:', process.env.NODE_ENV);
 
 const app = express()
 const PORT = process.env.PORT || 5000
@@ -45,6 +50,7 @@ app.use('/api/ambulance-routing', ambulanceRoutingRoutes)
 app.use('/api/symptom-search', symptomSearchRoutes)
 app.use('/api', aiRoutes)
 app.use('/api/auth', authRoutes)
+app.use('/api/hospitals', hospitalRoutes)
 
 // Error handling middleware
 app.use((err, req, res, next) => {
@@ -63,4 +69,3 @@ app.use((req, res) => {
 app.listen(PORT, () => {
   console.log(`🚀 VitalRoute API server running on port ${PORT}`)
 })
-

@@ -1,26 +1,38 @@
-import pandas as pd
 import os
-import numpy as np
-from typing import Tuple, Optional
+import pandas as pd
+from typing import Tuple, Optional, List, Dict, Any
 
 def parse_coordinates(coord_str: str) -> Tuple[Optional[float], Optional[float]]:
     """
-    Parse latitude and longitude from a string in format 'lat, lon'.
+    Parse latitude and longitude from a string in format 'lat, lon' or similar variations.
     Returns (None, None) if parsing fails.
     """
     if pd.isna(coord_str) or not isinstance(coord_str, str):
         return None, None
     
     try:
-        parts = [p.strip() for p in coord_str.split(',')]
-        if len(parts) == 2:
-            lat = float(parts[0])
-            lon = float(parts[1])
-            # Validate coordinate ranges
-            if -90 <= lat <= 90 and -180 <= lon <= 180:
-                return lat, lon
+        # Handle different coordinate formats
+        if ',' in coord_str:
+            # Format: "lat, lon" or "lat,lon"
+            parts = [p.strip() for p in coord_str.split(',')]
+            if len(parts) == 2:
+                lat = float(parts[0])
+                lon = float(parts[1])
+                if -90 <= lat <= 90 and -180 <= lon <= 180:
+                    return lat, lon
+        elif ' ' in coord_str:
+            # Format: "lat lon"
+            parts = coord_str.strip().split()
+            if len(parts) == 2:
+                lat = float(parts[0])
+                lon = float(parts[1])
+                if -90 <= lat <= 90 and -180 <= lon <= 180:
+                    return lat, lon
+        
         return None, None
-    except (ValueError, TypeError):
+        
+    except (ValueError, TypeError) as e:
+        print(f"Warning: Failed to parse coordinates '{coord_str}': {str(e)}")
         return None, None
 
 def load_data() -> pd.DataFrame:

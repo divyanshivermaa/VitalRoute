@@ -1,36 +1,94 @@
-import React from 'react'
+import React from 'react';
 
-const RecommendationCard = ({ hospital, onSelect }) => {
+const RecommendationCard = ({ hospital = {}, onSelect = () => {} }) => {
+  // Ensure we have valid hospital data
+  if (!hospital || Object.keys(hospital).length === 0) {
+    return (
+      <div className="bg-white border border-gray-200 rounded-lg p-4 shadow-sm">
+        <p className="text-gray-500">No hospital data available</p>
+      </div>
+    );
+  }
+  // Format the specialties from the API response
+  const formatSpecialties = () => {
+    try {
+      const specialties = [];
+      const discipline = hospital?.Discipline_Systems_of_Medicine;
+      const careType = hospital?.Hospital_Care_Type;
+      
+      if (discipline && discipline !== '0' && discipline !== 'undefined') {
+        specialties.push(discipline);
+      }
+      if (careType && careType !== '0' && careType !== 'undefined') {
+        specialties.push(careType);
+      }
+      return specialties.length > 0 ? specialties.join(', ') : 'General Care';
+    } catch (error) {
+      console.error('Error formatting specialties:', error);
+      return 'General Care';
+    }
+  };
+
+  // Format address
+  const formatAddress = () => {
+    try {
+      const addressParts = [
+        hospital?.Address_Original_First_Line,
+        hospital?.District,
+        hospital?.State,
+        hospital?.Pincode
+      ].filter(part => part && part !== 'undefined');
+      
+      return addressParts.length > 0 ? addressParts.join(', ') : 'Address not available';
+    } catch (error) {
+      console.error('Error formatting address:', error);
+      return 'Address not available';
+    }
+  };
+
   return (
     <div
       className="bg-white border border-gray-200 rounded-lg p-4 shadow-sm hover:shadow-md cursor-pointer transition"
       onClick={() => onSelect(hospital)}
     >
       <div className="flex items-center justify-between mb-2">
-        <h4 className="text-lg font-semibold text-primary">{hospital.name}</h4>
+        <h4 className="text-lg font-semibold text-primary">{hospital.Hospital_Name || 'Hospital'}</h4>
         <div className="flex items-center space-x-2">
-          {typeof hospital.rating === 'number' && (
-            <span className="px-2 py-1 rounded text-xs font-semibold bg-blue-50 text-blue-800">
-              {hospital.rating.toFixed(1)} / 5.0
-            </span>
-          )}
+          <span className="px-2 py-1 rounded text-xs font-semibold bg-blue-50 text-blue-800">
+            {hospital.Hospital_Category || 'General'}
+          </span>
         </div>
       </div>
-      <div className="text-sm text-gray-600 mb-2">
-        <span className="font-medium">Specialties:</span> {hospital.specialties?.join(', ')}
+      
+      <div className="text-sm text-gray-600 mb-1">
+        <span className="font-medium">Specialties:</span> {formatSpecialties()}
       </div>
+      
+      {hospital.Address_Original_First_Line && (
+        <div className="text-xs text-gray-500 mb-2 truncate">
+          {formatAddress()}
+        </div>
+      )}
+      
       <div className="text-sm text-gray-700 flex items-center justify-between">
-        <span><span className="font-medium">Distance:</span> {hospital.distance} km</span>
-        {(hospital.beds && (hospital.beds.general != null || hospital.beds.icu != null)) && (
+        <span><span className="font-medium">Distance:</span> {hospital.distance_km?.toFixed(2) || 'N/A'} km</span>
+        <div className="flex space-x-2">
           <span className="text-xs text-green-700 bg-green-50 px-2 py-1 rounded">
-            {(hospital.beds.general != null) ? `${hospital.beds.general} General` : ''}{(hospital.beds.general != null && hospital.beds.icu != null) ? ', ' : ''}{(hospital.beds.icu != null) ? `${hospital.beds.icu} ICU` : ''}
+            {hospital.general_beds_free || 0} General
           </span>
-        )}
+          <span className="text-xs text-red-700 bg-red-50 px-2 py-1 rounded">
+            {hospital.icu_beds_free || 0} ICU
+          </span>
+        </div>
       </div>
+      
+      {hospital.Emergency_Num && hospital.Emergency_Num !== '0' && (
+        <div className="mt-2 text-xs text-red-600 font-medium">
+          Emergency: {hospital.Emergency_Num}
+        </div>
+      )}
     </div>
-  )
-}
+  );
+};
 
-export default RecommendationCard
-
-
+export default RecommendationCard;

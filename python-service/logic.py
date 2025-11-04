@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 from haversine import haversine, Unit
-from typing import List, Dict
+from typing import List, Dict, Optional
 
 # --- Helper Functions ---
 
@@ -56,72 +56,70 @@ def predict_availability(hospital_id) -> Dict[str, int]:
 
 # --- Main Logic Function ---
 
-def filter_and_augment(df: pd.DataFrame, user_lat: float, user_lon: float, search_radius: float = 30, pincode: str = None):
+def filter_and_augment(df: pd.DataFrame, user_lat: float, user_lon: float, search_radius: float, pincode: Optional[str]) -> List[Dict]:
     """
-    Filter hospitals by pincode and distance, then augment with additional information.
+    Filters hospitals first by Pincode, then by distance, and augments with predictions.
+    Returns the top 5 closest results.
     
     Args:
         df (pd.DataFrame): The hospital data
         user_lat (float): User's latitude
         user_lon (float): User's longitude
-        search_radius (float): Search radius in kilometers (default: 30)
+        search_radius (float): Search radius in kilometers
         pincode (str, optional): 6-digit pincode for filtering
         
     Returns:
         List[Dict]: Top 5 filtered and augmented hospital records, sorted by distance
     """
-    try:
-        # Make a copy to avoid modifying the original dataframe
-        df = df.copy()
+    # --- Step 1: Initial Filter (Pincode or Full Dataset) ---
+    
+    # Assume the Pincode column is 'Pincode' and convert to string for robust comparison
+    df['Pincode_str'] = df['Pincode'].astype(str).str.split('.').str[0]
+
+    if pincode and len(pincode) == 6:
+        # Filter strictly by the 6-digit Pincode
+        initial_filter_df = df[df['Pincode_str'] == pincode].copy()
+    else:
+        # Fallback: Use the entire dataset if Pincode is invalid or missing
+        initial_filter_df = df.copy()
+
+    # If no results found with Pincode, fallback to a broader State/District search (optional)
+    # For now, we proceed with whatever we have:
+    if initial_filter_df.empty:
+        return []
+
+    # --- Step 2: Calculate Distance and Apply Geo-Filter ---
+
+    # Calculate distance for all filtered records
+    initial_filter_df['distance'] = initial_filter_df.apply(
+        lambda row: calculate_distance(user_lat, user_lon, row['lat'], row['lon']), 
+        axis=1
+    )
+    
+    # Apply the search radius filter (e.g., within 30km)
+    final_results_df = initial_filter_df[initial_filter_df['distance'] <= search_radius].copy()
+    
+    # Sort results by the calculated distance (closest first)
+    final_results_df.sort_values(by='distance', inplace=True)
+
+    # --- Step 3: Augment and Limit Results ---
+    
+    results = []
+    
+    # Use .head(5) to limit the output to the closest 5 hospitals
+    for index, row in final_results_df.head(5).iterrows(): 
+        beds = predict_availability(int(row['Sr_No']))
         
-        # Step 1: Filter by pincode if provided
-        if pincode and 'Pincode' in df.columns:
-            df = df[df['Pincode'].astype(str) == str(pincode)].copy()
-            if df.empty:
-                return []  # No hospitals found for this pincode
-        
-        # Step 2: Calculate distance for each hospital
-        df['distance_km'] = df.apply(
-            lambda row: calculate_distance(
-                user_lat, user_lon,
-                row['lat'], row['lon']
-            ),
-            axis=1
-        )
-        
-        # Step 3: Filter by distance
-        filtered = df[df['distance_km'] <= search_radius].copy()
-        
-        if filtered.empty:
-            return []  # No hospitals within the search radius
-            
-        # Step 4: Sort by distance and get top 5
-        filtered = filtered.sort_values('distance_km').head(5)
-        
-        # Step 5: Convert to list of dictionaries and add additional fields
-        result = []
-        for _, row in filtered.iterrows():
-            hospital = row.to_dict()
-            
-            # Add real distance for display
-            hospital['real_distance_km'] = round(hospital['distance_km'], 2)
-            
-            # Add bed availability prediction
-            bed_availability = predict_availability(hospital.get('Hospital_ID'))
-            hospital.update(bed_availability)
-            
-            # Clean up any NaN or None values
-            for key, value in hospital.items():
-                if pd.isna(value) or value == 'nan' or value == 'None':
-                    hospital[key] = None
-            
-            result.append(hospital)
-        
-        # Final sort by distance (redundant but ensures correct order)
-        result.sort(key=lambda x: x['real_distance_km'])
-        
-        return result
-        
-    except Exception as e:
-        print(f"Error in filter_and_augment: {str(e)}")
-        raise
+        # Structure the final data payload
+        hospital_data = {
+            "Hospital_Name": row["Hospital_Name"],
+            "Specialties": row.get("Discipline_Systems_of_Medicine", "General Care"),
+            "Address": row["Address_Original_First_Line"],
+            "real_distance_km": round(row['distance'], 2),
+            "general_beds_free": beds['general_beds_free'],
+            "icu_beds_free": beds['icu_beds_free'],
+            "Sr_No": int(row['Sr_No'])
+        }
+        results.append(hospital_data)
+
+    return results
