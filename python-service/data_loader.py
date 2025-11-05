@@ -5,9 +5,12 @@ from typing import Tuple, Optional, List, Dict, Any
 from dotenv import load_dotenv
 import pathlib
 
-# Load environment variables from .env file with explicit path
+# Try to load environment variables from .env file if it exists
 env_path = pathlib.Path(__file__).parent.parent / '.env'
-load_dotenv(dotenv_path=env_path)
+if env_path.exists():
+    load_dotenv(dotenv_path=env_path)
+else:
+    print("Note: .env file not found. Using default configuration.")
 
 def get_pincode_coordinates(pincode: str, hospital_id: str = '') -> Tuple[float, float]:
     """
