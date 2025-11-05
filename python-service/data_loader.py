@@ -68,15 +68,16 @@ def load_data() -> pd.DataFrame:
         coordinates = df['Location_Coordinates'].apply(parse_coordinates)
         df[['lat', 'lon']] = pd.DataFrame(coordinates.tolist(), index=df.index)
         
-        # Drop rows with invalid coordinates
+        # Do NOT drop rows with invalid coordinates; keep them for pincode-based searches
+        # Just report how many are missing lat/lon
         initial_count = len(df)
-        df = df.dropna(subset=['lat', 'lon']).copy()
-        if len(df) < initial_count:
-            print(f"Warning: Dropped {initial_count - len(df)} rows with invalid coordinates")
+        invalid_coords_count = df[df['lat'].isna() | df['lon'].isna()].shape[0]
+        if invalid_coords_count > 0:
+            print(f"Info: {invalid_coords_count} rows have invalid coordinates (kept for pincode searches)")
         
         # Ensure we have data left
         if df.empty:
-            raise ValueError("No valid hospital records found after processing")
+            raise ValueError("No hospital records found after processing")
         
         # Add unique ID if not present
         if 'Sr_No' not in df.columns:
