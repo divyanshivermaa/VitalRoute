@@ -21,6 +21,7 @@ const AmbulanceRouting = () => {
   const [hospitals, setHospitals] = useState([]);
   const [recommendations, setRecommendations] = useState([]);
   const [selectedHospital, setSelectedHospital] = useState(null);
+  const [showCount, setShowCount] = useState(5);
 
   // Booking/Tracking state
   const [bookingStep, setBookingStep] = useState('idle') // idle | confirm | tracking
@@ -87,8 +88,12 @@ const AmbulanceRouting = () => {
           setCity(locationCity);
           setPincode(locationPincode);
           setOrigin(locationCity || 'Current Location');
+          
+          // Trigger hospital search after getting location
+          setTimeout(() => {
+            handleRouteOptimization({ preventDefault: () => {} });
+          }, 500);
         }
-
       } catch (err) {
         if (!cancelled) {
           console.error('Geolocation error:', err);
@@ -235,10 +240,11 @@ const AmbulanceRouting = () => {
   const fetchHospitals = async (lat, lon, pincode = null) => {
     try {
       // Use the correct API endpoint and port (8000)
-      let url = `http://localhost:8000/api/data/hospitals?lat=${lat}&lon=${lon}&radius=30`;
+      // Try without pincode first to get more results
+      let url = `http://localhost:8000/api/data/hospitals?lat=${lat}&lon=${lon}&radius=100`;
       
-      // Add pincode if provided
-      if (pincode) {
+      // Only add pincode if it's provided and not empty
+      if (pincode && pincode.trim()) {
         url += `&pincode=${pincode}`;
       }
       
@@ -254,6 +260,13 @@ const AmbulanceRouting = () => {
       
       const data = await response.json();
       console.log('Received hospital data:', data);
+      console.log('Data type:', typeof data);
+      console.log('Is array?:', Array.isArray(data));
+      console.log('Number of hospitals received:', data.length);
+      if (Array.isArray(data) && data.length > 0) {
+        console.log('First hospital:', data[0]);
+        console.log('First hospital keys:', Object.keys(data[0]));
+      }
       return Array.isArray(data) ? data : [];
     } catch (error) {
       console.error('Error fetching hospitals:', error);
@@ -350,7 +363,7 @@ const AmbulanceRouting = () => {
         isUsingGPS
       });
       
-      const hospitals = await fetchHospitals(searchLocation.lat, searchLocation.lng, searchPincode);
+      const hospitals = await fetchHospitals(searchLocation.lat, searchLocation.lng, null); // Temporarily remove pincode filter
 
       if (!hospitals || hospitals.length === 0) {
         if (foundPincode) {
@@ -368,24 +381,14 @@ const AmbulanceRouting = () => {
         setInfo(`No hospitals found exactly at pincode ${foundPincode}. Showing nearby hospitals within 30km.`);
       }
 
-      // Process hospitals - calculate distance from user's coords ONLY if hospital has real coords
-      // Use GPS if available, otherwise manual search location
-      const userCoords = (isUsingGPS && userLocation) ? userLocation : searchLocation;
-      const processedHospitals = hospitals.map(hospital => {
-        let distance = null;
-        if (
-          userCoords && userCoords.lat != null && userCoords.lng != null &&
-          hospital.lat != null && hospital.lon != null
-        ) {
-          distance = calculateDistance(
-            userCoords.lat,
-            userCoords.lng,
-            hospital.lat,
-            hospital.lon
-          );
-        } else if (hospital.real_distance_km != null && !isNaN(hospital.real_distance_km)) {
-          distance = hospital.real_distance_km;
-        }
+      // Process hospitals - use distance from backend directly
+      const processedHospitals = hospitals.map((hospital, index) => {
+        console.log(`Hospital ${index}:`, hospital.Hospital_Name, 'distance:', hospital.real_distance_km);
+        
+        // Use the backend's calculated distance
+        const distance = hospital.real_distance_km != null && !isNaN(hospital.real_distance_km) 
+          ? hospital.real_distance_km 
+          : null;
 
         const availability = predictAvailability(hospital.Hospital_ID || hospital.Sr_No);
 
@@ -409,6 +412,7 @@ const AmbulanceRouting = () => {
         .sort((a, b) => {
           const da = a.real_distance_km;
           const db = b.real_distance_km;
+          console.log(`Sorting: ${a.Hospital_Name} (${da}) vs ${b.Hospital_Name} (${db})`);
           if (da == null && db == null) return 0;
           if (da == null) return 1;
           if (db == null) return -1;
@@ -416,11 +420,16 @@ const AmbulanceRouting = () => {
         })
         .slice(0, 5);
 
+      console.log('Sorted hospitals (first 5):', nearbyHospitals.map(h => ({name: h.Hospital_Name, distance: h.real_distance_km})));
+
       // Update state with the found city and pincode
       if (foundCity) setCity(foundCity);
       if (foundPincode) setPincode(foundPincode);
 
       setRecommendations(nearbyHospitals);
+      
+      // Debug: Log how many hospitals are being set
+      console.log(`Setting ${nearbyHospitals.length} hospital recommendations`);
 
       // Set the origin display name
       setOrigin(foundCity || 'Selected Location');
@@ -477,8 +486,8 @@ const AmbulanceRouting = () => {
     const controller = new AbortController()
     const t = setTimeout(async () => {
       try {
-        // Use absolute URL to point to the backend server
-        const apiUrl = `http://localhost:5000/api/hospitals/recommendations?lat=${coords.lat}&lng=${coords.lng}&_t=${Date.now()}`
+        // Use the correct API endpoint (Python service on port 8000)
+        const apiUrl = `http://localhost:8000/api/data/hospitals?lat=${coords.lat}&lon=${coords.lng}&radius=100&_t=${Date.now()}`
         const res = await fetch(apiUrl, {
           method: 'GET',
           headers: {
@@ -491,11 +500,11 @@ const AmbulanceRouting = () => {
 
         if (!res.ok) {
           const errorData = await res.json().catch(() => ({}))
-          throw new Error(errorData.message || 'Failed to fetch recommendations')
+          throw new Error(errorData.detail || 'Failed to fetch recommendations')
         }
 
         const data = await res.json()
-        setRecommendations(data.data || [])
+        setRecommendations(data || [])
       } catch (e) {
         console.error('Error fetching hospital recommendations:', e)
         if (e.name !== 'AbortError') {
@@ -876,11 +885,58 @@ const AmbulanceRouting = () => {
               </div>
             ) : recommendations && recommendations.length > 0 ? (
               <div className="space-y-4">
+                {/* Debug: Show count */}
+                <div className="text-sm text-gray-600 mb-2">
+                  Showing {Math.min(showCount, recommendations.length)} of {recommendations.length} hospitals
+                </div>
                 <div className="grid grid-cols-1 gap-4">
-{recommendations.map((hospital, index) => (
+                  {console.log('Rendering recommendations:', recommendations.length)}
+                  {recommendations.slice(0, showCount).map((hospital, index) => {
+                    console.log('Hospital object:', hospital);
+                    console.log('Hospital keys:', Object.keys(hospital || {}));
+                    return (
                     <div key={index} className="border rounded-lg p-4 hover:shadow-md transition-shadow">
                       <h3 className="font-bold text-lg text-gray-800">{hospital.Hospital_Name}</h3>
                       <p className="text-gray-600 text-sm mt-1">{hospital.Address}</p>
+                      
+                      {/* Contact Information */}
+                      {hospital.Contact && hospital.Contact !== 'Not Available' && (
+                        <div className="flex items-center space-x-2 mt-2">
+                          <svg className="w-4 h-4 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" />
+                          </svg>
+                          <span className="text-sm text-green-700 font-medium">
+                            {hospital.Contact}
+                          </span>
+                        </div>
+                      )}
+                      
+                      {/* Specialty Information */}
+                      {hospital.Specialty && (
+                        <div className="flex items-center space-x-2 mt-2">
+                          <svg className="w-4 h-4 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                          </svg>
+                          <span className="text-sm text-purple-700 font-medium">
+                            {hospital.Specialty}
+                          </span>
+                        </div>
+                      )}
+                      
+                      {/* Location Details */}
+                      {(hospital.State || hospital.District) && (
+                        <div className="flex items-center space-x-2 mt-1">
+                          <svg className="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
+                          </svg>
+                          <span className="text-sm text-blue-700">
+                            {hospital.District && hospital.State ? `${hospital.District}, ${hospital.State}` : 
+                             hospital.District || hospital.State || 'Location not available'}
+                          </span>
+                        </div>
+                      )}
+                      
                       <div className="mt-2 flex justify-between items-center">
                         <span className="text-sm text-gray-500">
                           {hospital.real_distance_km != null
@@ -903,8 +959,25 @@ const AmbulanceRouting = () => {
                         Select Hospital
                       </button>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
+                
+                {/* Show More Button */}
+                {recommendations.length > showCount && (
+                  <div className="text-center mt-4">
+                    {console.log('Show More button should appear:', recommendations.length, '>', showCount)}
+                    <button
+                      onClick={() => {
+                        console.log('Show More clicked, increasing from', showCount, 'to', showCount + 5);
+                        setShowCount(showCount + 5);
+                      }}
+                      className="bg-blue-100 text-blue-700 px-4 py-2 rounded-lg hover:bg-blue-200 transition-colors font-medium"
+                    >
+                      Show More
+                    </button>
+                  </div>
+                )}
               </div>
             ) : (
               <div className="text-center text-gray-500 py-12">
@@ -1121,10 +1194,8 @@ const AmbulanceRouting = () => {
           </a>
         </div>
       </div>
-
-
     </div>
   );
-}
+};
 
 export default AmbulanceRouting;
