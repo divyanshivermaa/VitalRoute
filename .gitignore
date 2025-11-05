@@ -48,3 +48,13 @@ client/dist/
 server/dist/
 .vite/
 npm-debug.log*
+
+
+# Python virtual environment
+venv/
+*.pyc
+__pycache__/
+
+# Node modules (for client and server if they exist in the root or sub-folders)
+node_modules/
+.env
