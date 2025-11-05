@@ -12,20 +12,26 @@ const RecommendationCard = ({ hospital = {}, onSelect = () => {} }) => {
   // Format the specialties from the API response
   const formatSpecialties = () => {
     try {
-      const specialties = [];
-      const discipline = hospital?.Discipline_Systems_of_Medicine;
-      const careType = hospital?.Hospital_Care_Type;
+      // First try to use the Specialty field directly
+      if (hospital?.Specialty && hospital.Specialty !== '0' && hospital.Specialty !== 'General Hospital') {
+        return hospital.Specialty;
+      }
       
-      if (discipline && discipline !== '0' && discipline !== 'undefined') {
+      // Fall back to other fields if needed
+      const specialties = [];
+      const discipline = hospital?.Discipline_Systems_of_Medicine || hospital?.discipline;
+      const careType = hospital?.Hospital_Care_Type || hospital?.care_type;
+      
+      if (discipline && discipline !== '0' && discipline !== 'undefined' && discipline !== 'General Hospital') {
         specialties.push(discipline);
       }
-      if (careType && careType !== '0' && careType !== 'undefined') {
+      if (careType && careType !== '0' && careType !== 'undefined' && careType !== 'General Hospital') {
         specialties.push(careType);
       }
-      return specialties.length > 0 ? specialties.join(', ') : 'General Care';
+      return specialties.length > 0 ? specialties.join(', ') : 'General Hospital';
     } catch (error) {
       console.error('Error formatting specialties:', error);
-      return 'General Care';
+      return 'General Hospital';
     }
   };
 
@@ -76,8 +82,14 @@ const RecommendationCard = ({ hospital = {}, onSelect = () => {} }) => {
       </div>
       
       <div className="text-sm text-gray-600 mb-1">
-        <span className="font-medium">Specialties:</span> {formatSpecialties()}
+        <span className="font-medium">Specialty:</span> {formatSpecialties()}
       </div>
+      
+      {hospital.Contact && hospital.Contact !== 'Not Available' && (
+        <div className="text-sm text-gray-600 mb-1">
+          <span className="font-medium">Contact:</span> {hospital.Contact}
+        </div>
+      )}
       
       {hospital.Address_Original_First_Line && (
         <div className="text-xs text-gray-500 mb-2 truncate">

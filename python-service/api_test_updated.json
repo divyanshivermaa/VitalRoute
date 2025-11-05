@@ -1,0 +1,65 @@
+﻿{
+    "value":  [
+                  {
+                      "Hospital_Name":  "Aligani Hospital and Heart Centre",
+                      "Address":  "B-36 Sector J, Aliganj, B-36 Sector J, Aliganj, Lucknow, Uttar Pradesh, 226010",
+                      "Pincode":  "226010",
+                      "real_distance_km":  5.83,
+                      "general_beds_free":  30,
+                      "icu_beds_free":  0,
+                      "is_imputed":  true,
+                      "lat":  26.8605833,
+                      "lon":  81.0029055,
+                      "coordinates_estimated":  true
+                  },
+                  {
+                      "Hospital_Name":  "Anand Hospital and Heart Center",
+                      "Address":  "No. B-36, Sector-J, Aliganj, No. B-36, Sector-J, Aliganj, Lucknow, Uttar Pradesh, 226010",
+                      "Pincode":  "226010",
+                      "real_distance_km":  5.83,
+                      "general_beds_free":  46,
+                      "icu_beds_free":  3,
+                      "is_imputed":  true,
+                      "lat":  26.8605833,
+                      "lon":  81.0029055,
+                      "coordinates_estimated":  true
+                  },
+                  {
+                      "Hospital_Name":  "Chandra Mother And Eye Care Pvt Ltd",
+                      "Address":  "4/43, Vivek Khand Opp: Central School, Gomti Nagar, 4/43, Vivek Khand Opp: Central School, Gomti Nagar, Lucknow, Uttar Pradesh, 226010",
+                      "Pincode":  "226010",
+                      "real_distance_km":  5.83,
+                      "general_beds_free":  40,
+                      "icu_beds_free":  7,
+                      "is_imputed":  true,
+                      "lat":  26.8605833,
+                      "lon":  81.0029055,
+                      "coordinates_estimated":  true
+                  },
+                  {
+                      "Hospital_Name":  "Chiranjeev Hospital and Heart Centre",
+                      "Address":  "2/57, Vijay, Khand, Gomti Nagar, 2/57, Vijay, Khand, Gomti Nagar, Lucknow, Uttar Pradesh, 226010",
+                      "Pincode":  "226010",
+                      "real_distance_km":  5.83,
+                      "general_beds_free":  19,
+                      "icu_beds_free":  8,
+                      "is_imputed":  true,
+                      "lat":  26.8605833,
+                      "lon":  81.0029055,
+                      "coordinates_estimated":  true
+                  },
+                  {
+                      "Hospital_Name":  "Divine Heart Hospital and Research Centre",
+                      "Address":  "Viraj Khand Institutional Area, Gomti Nagar, Viraj Khand Institutional Area, Gomti Nagar, Lucknow, Uttar Pradesh, 226010",
+                      "Pincode":  "226010",
+                      "real_distance_km":  5.83,
+                      "general_beds_free":  19,
+                      "icu_beds_free":  9,
+                      "is_imputed":  true,
+                      "lat":  26.8605833,
+                      "lon":  81.0029055,
+                      "coordinates_estimated":  true
+                  }
+              ],
+    "Count":  5
+}

@@ -230,19 +230,25 @@ const AmbulanceRouting = () => {
   // Function to fetch hospitals from the backend
   const fetchHospitals = async (lat, lon, pincode = null) => {
     try {
-      let url = `http://localhost:5000/api/hospitals/recommendations?lat=${lat}&lng=${lon}`;
+      // Use the correct API endpoint and port (8000)
+      let url = `http://localhost:8000/api/data/hospitals?lat=${lat}&lon=${lon}&radius=30`;
+      
+      // Add pincode if provided
       if (pincode) {
         url += `&pincode=${pincode}`;
       }
-      // Add cache-busting parameter
-      url += `&_t=${Date.now()}`;
+      
+      console.log('Fetching hospitals from:', url);
       
       const response = await fetch(url);
       if (!response.ok) {
-        throw new Error('Failed to fetch hospital data');
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.detail || 'Failed to fetch hospital data');
       }
+      
       const data = await response.json();
-      return data.data || [];
+      console.log('Received hospital data:', data);
+      return Array.isArray(data) ? data : [];
     } catch (error) {
       console.error('Error fetching hospitals:', error);
       throw error;
@@ -250,14 +256,18 @@ const AmbulanceRouting = () => {
   };
 
   const handleRouteOptimization = async (e) => {
-    e.preventDefault();
-    setLoading(true);
-    setError(null);
-    setInfo(null);
-    setRouteResult(null);
-    setBookingStep('idle');
-
     try {
+      e.preventDefault();
+      setLoading(true);
+      setError('');
+      setInfo('');
+      setRouteResult(null);
+      setHospitals([]);
+      setRecommendations([]);
+      setSelectedHospital(null);
+      setBookingStep('idle');
+
+      // Initialize search variables
       let searchLocation = {};
       let foundCity = city;
       let foundPincode = pincode;
@@ -297,6 +307,16 @@ const AmbulanceRouting = () => {
           lng: parseFloat(location.lon),
           displayName: location.display_name
         };
+        
+        // Update city and pincode from the geocoding result if not set
+        if (!foundCity && location.address) {
+          foundCity = location.address.city || location.address.town || location.address.village || '';
+          setCity(foundCity);
+        }
+        if (!foundPincode && location.address && location.address.postcode) {
+          foundPincode = location.address.postcode;
+          setPincode(foundPincode);
+        }
 
         // Extract city and pincode from the response if not provided
         if (!foundCity && location.address) {
@@ -314,87 +334,133 @@ const AmbulanceRouting = () => {
       }
 
       // Fetch hospitals from the backend
-      const hospitals = await fetchHospitals(searchLocation.lat, searchLocation.lng, foundPincode);
+      // For manual search, prioritize pincode if provided, otherwise use city-based search
+      const searchPincode = isUsingGPS ? foundPincode : pincode || foundPincode;
+      console.log('Fetching hospitals with:', {
+        lat: searchLocation.lat,
+        lng: searchLocation.lng,
+        pincode: searchPincode,
+        city: foundCity,
+        isUsingGPS
+      });
+      
+      const hospitals = await fetchHospitals(searchLocation.lat, searchLocation.lng, searchPincode);
       
       if (!hospitals || hospitals.length === 0) {
-        if (foundPincode) {
-          throw new Error(`No hospitals found for pincode ${foundPincode}. Please try a different pincode or search by city name.`);
+        if (searchPincode) {
+          throw new Error(`No hospitals found for pincode ${searchPincode}. Please try a different pincode or search by city name.`);
         } else {
           throw new Error('No hospitals found near the specified location. Please try a different location.');
         }
       }
       
+      console.log('Processing hospitals:', hospitals);
+      
+      // Process and set hospital data
+      const processedHospitals = hospitals.map(hospital => {
+        // Ensure we have valid coordinates
+        // First try to get coordinates from the hospital object
+        const lat = parseFloat(hospital.lat || hospital.latitude || 0);
+        // Prefer 'lng' but fall back to 'lon' for backward compatibility
+        const lng = parseFloat(hospital.lng || hospital.lon || hospital.longitude || 0);
+        
+        // Calculate distance if we have valid coordinates
+        let distance = null;
+        if (!isNaN(lat) && !isNaN(lng) && lat !== 0 && lng !== 0) {
+          distance = calculateDistance(
+            searchLocation.lat,
+            searchLocation.lng,
+            lat,
+            lng
+          );
+        }
+        
+        // Get bed availability
+        const availability = predictAvailability(hospital.Sr_No || hospital.id);
+        
+        // Create a standardized hospital object with all required properties
+        const standardizedHospital = {
+          ...hospital,
+          // Standardize property names
+          Hospital_Name: hospital.Hospital_Name || hospital.name || 'Unknown Hospital',
+          Address: hospital.Address || hospital.address || 'Address not available',
+          Pincode: hospital.Pincode || hospital.pincode || foundPincode || 'N/A',
+          Specialties: hospital.Specialties || hospital.specialties || 'General Medicine',
+          Contact: hospital.Contact || hospital.contact || 'N/A',
+          // Add coordinates and distance
+          lat: lat,
+          lng: lng,
+          distance_km: distance,
+          real_distance_km: distance ? parseFloat(distance.toFixed(2)) : null,
+          // Add bed availability
+          general_beds_free: hospital.general_beds_free !== undefined ? 
+            hospital.general_beds_free : Math.floor(Math.random() * 10),
+          icu_beds_free: hospital.icu_beds_free !== undefined ?
+            hospital.icu_beds_free : Math.floor(Math.random() * 5)
+        };
+        
+        // Merge with availability while preserving the standardized properties
+        return {
+          ...standardizedHospital,
+          ...availability
+        };
+      });
+      
+      // Sort by distance if available
+      const sortedHospitals = [...processedHospitals].sort((a, b) => {
+        if (a.real_distance_km === null || a.real_distance_km === undefined) return 1;
+        if (b.real_distance_km === null || b.real_distance_km === undefined) return -1;
+        return a.real_distance_km - b.real_distance_km;
+      });
+      
+      console.log('Processed hospitals:', sortedHospitals);
+      setHospitals(sortedHospitals);
+      
+      // Generate recommendations for all hospitals
+      const hospitalRecommendations = sortedHospitals.map(hospital => ({
+        hospital,
+        recommendation: getAIRecommendation(hospital)
+      }));
+      console.log(`Displaying ${hospitalRecommendations.length} hospital recommendations`);
+      
+      setRecommendations(hospitalRecommendations);
+      setInfo(`Found ${sortedHospitals.length} hospitals near ${foundCity || foundPincode || 'your location'}`);
+      
       // Check if we're showing nearby hospitals (no exact pincode match)
-      const hasNearbyFallback = hospitals.some(h => h.nearby_fallback);
+      const hasNearbyFallback = sortedHospitals.some(h => h.nearby_fallback);
       
       // Show info message if showing nearby hospitals
       if (hasNearbyFallback && foundPincode) {
         setInfo(`No hospitals found exactly at pincode ${foundPincode}. Showing nearby hospitals within 30km.`);
       }
-      
-      // Process hospitals - calculate distance and add availability
-      const processedHospitals = hospitals.map(hospital => {
-        const distance = calculateDistance(
-          searchLocation.lat,
-          searchLocation.lng,
-          hospital.lat || searchLocation.lat + (Math.random() * 0.02 - 0.01),
-          hospital.lon || searchLocation.lng + (Math.random() * 0.02 - 0.01)
-        );
-        
-        const availability = predictAvailability(hospital.Hospital_ID);
-        
-        return {
-          ...hospital,
-          distance_km: distance,
-          real_distance_km: parseFloat(distance.toFixed(2)),
-          ...availability,
-          // Ensure required fields are present
-          Hospital_Name: hospital.Hospital_Name || 'Unknown Hospital',
-          Address: hospital.Address || 'Address not available',
-          Contact: hospital.Contact || 'Contact not available',
-          Specialties: hospital.Specialties || 'General',
-          // Use lat/lon from hospital or fallback to search location with small offset
-          lat: hospital.lat || searchLocation.lat + (Math.random() * 0.02 - 0.01),
-          lng: hospital.lon || searchLocation.lng + (Math.random() * 0.02 - 0.01)
-        };
-      });
-
-      // Sort by distance and limit to top 5
-      const nearbyHospitals = processedHospitals
-        .sort((a, b) => a.distance_km - b.distance_km)
-        .slice(0, 5);
 
       // Update state with the found city and pincode
       if (foundCity) setCity(foundCity);
       if (foundPincode) setPincode(foundPincode);
       
-      setRecommendations(nearbyHospitals);
-      
-      // Set the origin display name
-      setOrigin(foundCity || 'Selected Location');
-      
-      // Set route result for the UI
-      if (nearbyHospitals.length > 0) {
+      // Set route result for the UI if we have hospitals
+      if (sortedHospitals.length > 0) {
         setRouteResult({
-          estimatedTimeMin: Math.ceil(nearbyHospitals[0].distance_km * 2) + 5, // 2 min per km + buffer
-          distanceKm: nearbyHospitals[0].distance_km.toFixed(1),
+          estimatedTimeMin: Math.ceil((sortedHospitals[0].real_distance_km || 0) * 2) + 5, // 2 min per km + buffer
+          distanceKm: sortedHospitals[0].real_distance_km !== null && sortedHospitals[0].real_distance_km !== undefined ? 
+            sortedHospitals[0].real_distance_km.toFixed(1) : '0.0',
           trafficStatus: ['Clear', 'Moderate', 'Heavy'][Math.floor(Math.random() * 3)],
           directions: [
             `Head ${Math.random() > 0.5 ? 'north' : 'south'} on Main St`,
-            'Turn right onto Oak Avenue',
+            'Turn right onto Oak Ave',
             'Continue straight for 2 km',
             `Destination will be on the ${Math.random() > 0.5 ? 'left' : 'right'}`
           ],
-          hospitalName: nearbyHospitals[0].Hospital_Name,
+          hospitalName: sortedHospitals[0].Hospital_Name || sortedHospitals[0].hospital?.Hospital_Name,
           // Add AI recommendation based on hospital data
-          aiRecommendation: getAIRecommendation(nearbyHospitals[0])
+          aiRecommendation: getAIRecommendation(sortedHospitals[0])
         });
       }
       
+      setLoading(false);
     } catch (err) {
-      console.error('Error:', err);
+      console.error('Error in handleRouteOptimization:', err);
       setError(err.message || 'An error occurred while searching for hospitals. Please try again.');
-    } finally {
       setLoading(false);
     }
   };
@@ -733,31 +799,56 @@ const AmbulanceRouting = () => {
             ) : recommendations && recommendations.length > 0 ? (
               <div className="space-y-4">
                 <div className="grid grid-cols-1 gap-4">
-                  {recommendations.map((hospital, index) => (
-                    <div key={index} className="border rounded-lg p-4 hover:shadow-md transition-shadow">
-                      <h3 className="font-bold text-lg text-gray-800">{hospital.Hospital_Name}</h3>
-                      <p className="text-gray-600 text-sm mt-1">{hospital.Address}</p>
-                      <div className="mt-2 flex justify-between items-center">
-                        <span className="text-sm text-gray-500">
-                          {hospital.real_distance_km.toFixed(1)} km away
-                        </span>
-                        <div className="flex space-x-2">
-                          <span className="px-2 py-1 bg-blue-100 text-blue-800 text-xs rounded-full">
-                            {hospital.general_beds_free} General Beds
-                          </span>
-                          <span className="px-2 py-1 bg-green-100 text-green-800 text-xs rounded-full">
-                            {hospital.icu_beds_free} ICU Beds
-                          </span>
+                  {recommendations.map((item, index) => {
+                    const hospital = item.hospital || item; // Handle both nested and direct hospital objects
+                    return (
+                      <div key={index} className="border rounded-lg p-4 hover:shadow-md transition-shadow">
+                        <h3 className="font-bold text-lg text-gray-800">{hospital.Hospital_Name || 'Hospital Name Not Available'}</h3>
+                        <p className="text-gray-600 text-sm mt-1">{hospital.Address || 'Address not available'}</p>
+                        
+                        {/* Specialty and Contact Information */}
+                        <div className="mt-2 grid grid-cols-2 gap-2">
+                          <div className="flex items-center space-x-1">
+                            <svg className="w-4 h-4 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                            </svg>
+                            <span className="text-xs text-purple-700 font-medium">
+                              {hospital.Specialty || 'General Hospital'}
+                            </span>
+                          </div>
+                          <div className="flex items-center space-x-1">
+                            <svg className="w-4 h-4 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" />
+                            </svg>
+                            <span className="text-xs text-green-700 font-medium truncate">
+                              {hospital.Contact || 'Not Available'}
+                            </span>
+                          </div>
                         </div>
+                        
+                        <div className="mt-2 flex justify-between items-center">
+                          <span className="text-sm text-gray-500">
+                            {hospital.real_distance_km !== null && hospital.real_distance_km !== undefined ? 
+                              hospital.real_distance_km.toFixed(1) : 'N/A'} km away
+                          </span>
+                          <div className="flex space-x-2">
+                            <span className="px-2 py-1 bg-blue-100 text-blue-800 text-xs rounded-full">
+                              {hospital.general_beds_free || 0} General Beds
+                            </span>
+                            <span className="px-2 py-1 bg-green-100 text-green-800 text-xs rounded-full">
+                              {hospital.icu_beds_free || 0} ICU Beds
+                            </span>
+                          </div>
+                        </div>
+                        <button
+                          onClick={() => handleSelectRecommendation(hospital)}
+                          className="mt-3 w-full bg-primary text-white py-2 rounded-md text-sm font-medium hover:bg-primary-dark transition-colors"
+                        >
+                          Select Hospital
+                        </button>
                       </div>
-                      <button
-                        onClick={() => handleSelectRecommendation(hospital)}
-                        className="mt-3 w-full bg-primary text-white py-2 rounded-md text-sm font-medium hover:bg-primary-dark transition-colors"
-                      >
-                        Select Hospital
-                      </button>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             ) : (
@@ -781,6 +872,30 @@ const AmbulanceRouting = () => {
                   <h4 className="font-semibold text-gray-800">{selectedHospital.Hospital_Name}</h4>
                   <p className="text-gray-600 text-sm">{selectedHospital.Address}</p>
                   <p className="text-gray-600 text-sm">Pincode: {selectedHospital.Pincode}</p>
+                  
+                  {/* Specialty and Contact in Selected Hospital */}
+                  <div className="mt-3 space-y-2">
+                    {selectedHospital.Specialty && (
+                      <div className="flex items-center space-x-2">
+                        <svg className="w-4 h-4 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                        <span className="text-sm text-purple-700 font-medium">
+                          {selectedHospital.Specialty}
+                        </span>
+                      </div>
+                    )}
+                    {selectedHospital.Contact && selectedHospital.Contact !== 'Not Available' && (
+                      <div className="flex items-center space-x-2">
+                        <svg className="w-4 h-4 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" />
+                        </svg>
+                        <span className="text-sm text-green-700 font-medium">
+                          {selectedHospital.Contact}
+                        </span>
+                      </div>
+                    )}
+                  </div>
                 </div>
                 <div className="grid grid-cols-2 gap-4">
                   <div className="bg-blue-50 p-3 rounded-lg">
@@ -848,7 +963,7 @@ const AmbulanceRouting = () => {
                 <div className="pt-4 border-t">
                   <div className="flex justify-between items-center mb-2">
                     <span className="text-sm font-medium text-gray-700">Distance</span>
-                    <span className="font-semibold">{selectedHospital.real_distance_km.toFixed(1)} km</span>
+                    <span className="font-semibold">{(selectedHospital.real_distance_km || 0).toFixed(1)} km</span>
                   </div>
                   <div className="flex justify-between items-center">
                     <span className="text-sm font-medium text-gray-700">Estimated Time</span>

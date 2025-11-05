@@ -77,6 +77,38 @@ async def get_nearby_hospitals(
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+# Test endpoint to debug data loading
+@app.get("/api/test")
+async def test_data():
+    global hospital_df
+    if hospital_df is None:
+        hospital_df = load_data()
+    
+    # Test pincode 226010
+    test_pincode = "226010"
+    
+    # Check what pincodes actually exist
+    up_hospitals = hospital_df[hospital_df['State'] == 'Uttar Pradesh']
+    unique_pincodes = up_hospitals['Pincode'].unique()[:10]  # First 10 unique pincodes
+    
+    filtered = hospital_df[(hospital_df['State'] == 'Uttar Pradesh') & (hospital_df['Pincode'] == test_pincode)]
+    
+    # Check actual values
+    sample_data = []
+    for idx, row in filtered.head(3).iterrows():
+        sample_data.append({
+            "Hospital_Name": row['Hospital_Name'],
+            "lat": row['lat'],
+            "lon": row['lon']
+        })
+    
+    return {
+        "total_hospitals": len(hospital_df),
+        "up_226010_count": len(filtered),
+        "unique_pincodes": unique_pincodes.tolist(),
+        "sample": sample_data
+    }
+
 # Run the application with uvicorn when executed directly
 if __name__ == "__main__":
     import uvicorn
