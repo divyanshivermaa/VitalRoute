@@ -340,7 +340,6 @@ const AmbulanceRouting = () => {
       }
 
       // Fetch hospitals from the backend
-<<<<<<< HEAD
       // For manual search, prioritize pincode if provided, otherwise use city-based search
       const searchPincode = isUsingGPS ? foundPincode : pincode || foundPincode;
       console.log('Fetching hospitals with:', {
