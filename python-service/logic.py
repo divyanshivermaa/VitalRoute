@@ -48,8 +48,67 @@ def filter_and_augment(df: pd.DataFrame, user_lat: float, user_lon: float, searc
     print("\n=== START DEBUG ===")
     print(f"Input: lat={user_lat}, lon={user_lon}, radius={search_radius}, pincode={pincode}")
     
+<<<<<<< HEAD
     # Create a working copy to avoid modifying the original
     working_df = df.copy()
+=======
+<<<<<<< HEAD
+    # Assume the Pincode column is 'Pincode' and convert to string for robust comparison
+    df['Pincode_str'] = df['Pincode'].astype(str).str.split('.').str[0]
+
+    if pincode and len(pincode) == 6:
+        # First, try exact pincode match
+        pincode_hospitals = df[df['Pincode_str'] == pincode].copy()
+        
+        if not pincode_hospitals.empty:
+            # If we have hospitals with exact pincode, use only those
+            df_filtered = pincode_hospitals
+            pincode_priority = True
+        else:
+            # If no exact match, try same area code (first 3 digits)
+            area_code = pincode[:3]
+            area_hospitals = df[df['Pincode_str'].str.startswith(area_code)].copy()
+            
+            if not area_hospitals.empty:
+                # Use hospitals from same area
+                df_filtered = area_hospitals
+                pincode_priority = True
+            else:
+                # If no area match, use all hospitals but mark as no pincode match
+                df_filtered = df.copy()
+                pincode_priority = False
+    else:
+        # If no pincode provided, use location-based search
+        df_filtered = df.copy()
+        pincode_priority = False
+
+    # --- Step 2: Calculate Distance and (optionally) Apply Geo-Filter ---
+    
+    # Calculate distance for all filtered records; handle missing coords gracefully
+    def _safe_distance(row):
+        try:
+            if pd.isna(row.get('lat')) or pd.isna(row.get('lon')):
+                return None
+            return calculate_distance(user_lat, user_lon, row['lat'], row['lon'])
+        except Exception:
+            return None
+    df_filtered['distance'] = df_filtered.apply(_safe_distance, axis=1)
+
+    # If a pincode was provided (exact or area), DO NOT filter by distance/coords.
+    # Only filter by distance when no pincode was provided.
+    if not pincode_priority:
+        df_filtered = df_filtered[
+            (df_filtered['distance'].notna()) & (df_filtered['distance'] <= search_radius)
+        ].copy()
+
+    if df_filtered.empty:
+        return []
+
+    # Sort by distance; entries without distance go last
+    df_filtered.sort_values(by='distance', inplace=True, na_position='last')
+=======
+    # --- Step 1: Pincode Filter (Exclusive Match) ---
+>>>>>>> 9f77d112a6dfc083cbe524dfe053b19840ccb973
     
     # If no pincode provided, return empty list (pincode is required)
     if pincode is None:
@@ -116,8 +175,18 @@ def filter_and_augment(df: pd.DataFrame, user_lat: float, user_lon: float, searc
     # Remove duplicates based on Hospital_Name only
     final_filter_df = final_filter_df.drop_duplicates(subset=['Hospital_Name'], keep='first')
     
+<<<<<<< HEAD
     # Get up to 10 hospitals to ensure we have at least 5
     final_filter_df = final_filter_df.head(10)
+=======
+    # Log the top 5 hospitals being returned
+    print("\nTop 5 hospitals by distance:")
+    for idx, row in final_results_df.head(5).iterrows():
+        print(f"{idx+1}. {row['Hospital_Name']} - {row.get('distance', 'N/A')} km")
+>>>>>>> 6376a317592c9af144202469061852b10b589d57
+
+    # --- Step 3: Augment and Limit Results ---
+>>>>>>> 9f77d112a6dfc083cbe524dfe053b19840ccb973
     
     # Convert to list of dictionaries
     results = []
@@ -125,6 +194,7 @@ def filter_and_augment(df: pd.DataFrame, user_lat: float, user_lon: float, searc
         # Determine if coordinates were imputed
         is_imputed = pd.isna(row['lat']) or (row['lat'] == pincode_centroid_lat and row['lon'] == pincode_centroid_lon)
         
+<<<<<<< HEAD
         # Get specialty or care_type
         specialty = row.get('Specialties', '0')
         care_type = row.get('Hospital_Care_Type', '0')
@@ -164,6 +234,32 @@ def filter_and_augment(df: pd.DataFrame, user_lat: float, user_lon: float, searc
             'real_distance_km': round(float(row['distance']), 2),
             'is_imputed': bool(is_imputed),
             'coordinates_estimated': bool(is_imputed)
+=======
+        hospital_data = {
+            "Hospital_Name": row["Hospital_Name"],
+            "Specialties": row.get("Discipline_Systems_of_Medicine", "General Care"),
+            "Address": row["Address_Original_First_Line"],
+            "real_distance_km": (round(row['distance'], 2) if pd.notna(row.get('distance')) else None),
+            "general_beds_free": beds['general_beds_free'],
+            "icu_beds_free": beds['icu_beds_free'],
+            "Sr_No": int(row['Sr_No']),
+            "Pincode": row.get('Pincode', ''),
+            "Contact": row.get('Telephone', row.get('Mobile_Number', '')),
+<<<<<<< HEAD
+            "pincode_match": pincode_priority and (row.get('Pincode_str', '') == pincode),
+            "area_match": pincode_priority and (row.get('Pincode_str', '').startswith(pincode[:3]) if pincode else False),
+            "nearby_fallback": not pincode_priority,
+            # include coordinates if present (frontend can compute distance)
+            "lat": (row.get('lat') if pd.notna(row.get('lat')) else None),
+            "lon": (row.get('lon') if pd.notna(row.get('lon')) else None)
+=======
+            "pincode_match": True,  # Always true since we're filtering by exact pincode
+            "area_match": False,
+            "nearby_fallback": False,
+            "lat": row['lat'],
+            "lon": row['lon']
+>>>>>>> 6376a317592c9af144202469061852b10b589d57
+>>>>>>> 9f77d112a6dfc083cbe524dfe053b19840ccb973
         }
         
         # Add bed availability prediction

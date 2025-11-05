@@ -2,6 +2,12 @@ import os
 import math
 import pandas as pd
 from typing import Tuple, Optional, List, Dict, Any
+from dotenv import load_dotenv
+import pathlib
+
+# Load environment variables from .env file with explicit path
+env_path = pathlib.Path(__file__).parent.parent / '.env'
+load_dotenv(dotenv_path=env_path)
 
 def get_pincode_coordinates(pincode: str, hospital_id: str = '') -> Tuple[float, float]:
     """
@@ -80,24 +86,54 @@ def load_data() -> pd.DataFrame:
         for col in problematic_cols:
             df[col] = df[col].astype(str)
         
-        # Convert lat/lon to numeric LAST, treating 'nan', 'NaN', empty strings as NaN
+        # Convert lat/lon to numeric, treating 'nan', 'NaN', empty strings as NaN
         df['lat'] = pd.to_numeric(df['lat'], errors='coerce')
         df['lon'] = pd.to_numeric(df['lon'], errors='coerce')
         
+        # Report any invalid coordinates (kept for pincode-based searches)
+        invalid_coords_count = df[df['lat'].isna() | df['lon'].isna()].shape[0]
+        if invalid_coords_count > 0:
+            print(f"Info: {invalid_coords_count} rows have invalid coordinates (kept for pincode searches)")
+        
         # CLEAN PINCODE (CRITICAL for filtering)
         if 'Pincode' in df.columns:
-            # Convert Pincode to string and extract all digits (up to 6)
-            df['Pincode'] = df['Pincode'].astype(str).str.extract(r'(\d{1,6})', expand=False)
-            # If no digits found, set to empty string
-            df['Pincode'] = df['Pincode'].fillna('')
-            # Ensure pincode is exactly 6 digits, pad with leading zeros if needed
-            df['Pincode'] = df['Pincode'].str.zfill(6)
-            # Log sample of cleaned pincodes
-            print("\nSample of cleaned pincodes:")
-            print(df[['Hospital_Name', 'Pincode']].head().to_string())
+            # Convert Pincode column to string, drop decimals, and handle potential errors
+            df['Pincode_str'] = df['Pincode'].astype(str).str.split('.').str[0]
+            df.drop(columns=['Pincode'], errors='ignore', inplace=True)
+            df.rename(columns={'Pincode_str': 'Pincode'}, inplace=True)
 
-        # Note: lat/lon are already loaded from the geocoded CSV
-        # Only fill missing coordinates later in the logic.py if needed
+        # Add lat/lon based on pincode with unique offsets for each hospital
+        if 'Pincode' in df.columns:
+            # Get coordinates for each hospital with unique offsets based on Sr_No or index
+            df['lat'] = None
+            df['lon'] = None
+            
+            for idx, row in df.iterrows():
+                hospital_id = str(row.get('Sr_No', idx))  # Use Sr_No if available, otherwise use index
+                pincode = str(row['Pincode']) if pd.notna(row['Pincode']) else None
+                
+                if pincode:
+                    lat, lon = get_pincode_coordinates(pincode, hospital_id)
+                    df.at[idx, 'lat'] = lat if lat != 0 else None
+                    df.at[idx, 'lon'] = lon if lon != 0 else None
+            
+            # Log statistics
+            total_hospitals = len(df)
+            with_pincode = df['Pincode'].notna().sum()
+            with_coords = df['lat'].notna().sum()
+            print(f"Total hospitals: {total_hospitals}")
+            print(f"Hospitals with pincode: {with_pincode} ({with_pincode/total_hospitals*100:.1f}%)")
+            print(f"Hospitals with coordinates: {with_coords} ({with_coords/total_hospitals*100:.1f}%)")
+            
+            # Debug: Print sample of coordinates for the current pincode
+            if 'Pincode' in df.columns and len(df) > 0:
+                sample_pincode = df['Pincode'].iloc[0]
+                sample_hospitals = df[df['Pincode'] == sample_pincode].head(3)
+                if not sample_hospitals.empty:
+                    print("\nSample hospital coordinates:")
+                    for _, hospital in sample_hospitals.iterrows():
+                        print(f"- {hospital.get('Hospital_Name', 'Unknown')}: "
+                              f"({hospital['lat']}, {hospital['lon']})")
         
         # Add unique ID if not present
         if 'Sr_No' not in df.columns:
