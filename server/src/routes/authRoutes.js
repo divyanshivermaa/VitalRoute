@@ -13,14 +13,14 @@ import {
 const router = express.Router()
 
 // Validation chains
-const phoneValidator = body('phone').isString().trim().isLength({ min: 8, max: 20 })
+const phoneValidator = body('phone').optional().isString().trim().isLength({ min: 8, max: 20 })
 const emailValidator = body('email').optional().isEmail().normalizeEmail()
 const nameValidator = body('fullName').isString().trim().isLength({ min: 2, max: 120 })
 const passwordValidator = body('password').isString().isLength({ min: 10 })
 
 router.post('/signup/initiate', [nameValidator, emailValidator, phoneValidator, passwordValidator], signupInitiate)
-router.post('/signup/verify', [phoneValidator, body('otp').isString().isLength({ min: 4, max: 8 })], verifyOtp)
-router.post('/login', [phoneValidator, passwordValidator], login)
+router.post('/signup/verify', [emailValidator, phoneValidator, body('otp').isString().isLength({ min: 4, max: 8 })], verifyOtp)
+router.post('/login', [emailValidator, phoneValidator, passwordValidator], login)
 router.get('/me', me)
 router.post('/logout', logout)
 router.post('/forgot/initiate', [phoneValidator], forgotPasswordInitiate)

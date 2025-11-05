@@ -16,11 +16,15 @@ export const signupInitiate = async (req, res) => {
 
     // Basic server-side validation
     const passwordOk = typeof password === 'string' && password.length >= 10 && /[a-z]/i.test(password) && /\d/.test(password) && /[^A-Za-z0-9]/.test(password)
-    if (!fullName || !phone || !passwordOk) {
-      return res.status(400).json({ message: 'Invalid input' })
+    
+    // Support both email and phone signup
+    if (!fullName || (!email && !phone) || !passwordOk) {
+      return res.status(400).json({ message: 'Invalid input - name, email/phone and strong password required' })
     }
 
-    const existing = await User.findOne({ phone })
+    // Check if user exists by email or phone
+    const query = email ? { email } : { phone }
+    const existing = await User.findOne(query)
     if (existing && existing.isVerified) {
       return res.status(409).json({ message: 'Account already exists' })
     }
@@ -29,16 +33,25 @@ export const signupInitiate = async (req, res) => {
     const otp = generateOtp()
     const otpExpiresAt = new Date(Date.now() + OTP_TTL_MIN * 60 * 1000)
 
-    const user = existing ? Object.assign(existing, { fullName, email, passwordHash, otpCode: otp, otpPurpose: 'signup', otpExpiresAt })
+    const user = existing ? Object.assign(existing, { fullName, email, phone, passwordHash, otpCode: otp, otpPurpose: 'signup', otpExpiresAt })
                           : new User({ fullName, email, phone, passwordHash, isVerified: false, otpCode: otp, otpPurpose: 'signup', otpExpiresAt })
     await user.save()
 
-    // TODO: Integrate SMS provider. For now, log OTP in dev.
+    // Log OTP in dev mode
     if (process.env.NODE_ENV !== 'production') {
-      console.log(`[OTP][signup] phone=${phone} code=${otp}`)
+      if (email) {
+        console.log(`\n========================================`)
+        console.log(`[OTP][signup] EMAIL VERIFICATION`)
+        console.log(`Email: ${email}`)
+        console.log(`OTP Code: ${otp}`)
+        console.log(`Expires in: ${OTP_TTL_MIN} minutes`)
+        console.log(`========================================\n`)
+      } else {
+        console.log(`[OTP][signup] phone=${phone} code=${otp}`)
+      }
     }
 
-    return res.json({ success: true, message: 'OTP sent to phone' })
+    return res.json({ success: true, message: email ? 'OTP sent to email' : 'OTP sent to phone' })
   } catch (e) {
     console.error('signupInitiate error:', e)
     return res.status(500).json({ message: 'Signup failed' })
@@ -47,10 +60,14 @@ export const signupInitiate = async (req, res) => {
 
 export const verifyOtp = async (req, res) => {
   try {
-    const { phone, otp } = req.body
-    const user = await User.findOne({ phone })
+    const { phone, email, otp } = req.body
+    
+    // Find user by email or phone
+    const query = email ? { email } : { phone }
+    const user = await User.findOne(query)
+    
     if (!user || !user.otpCode || user.otpPurpose !== 'signup') {
-      return res.status(400).json({ message: 'No OTP pending for this phone' })
+      return res.status(400).json({ message: 'No OTP pending for this account' })
     }
     if (user.otpCode !== otp || !user.otpExpiresAt || user.otpExpiresAt < new Date()) {
       return res.status(400).json({ message: 'Invalid or expired OTP' })
@@ -71,8 +88,12 @@ export const verifyOtp = async (req, res) => {
 
 export const login = async (req, res) => {
   try {
-    const { phone, password } = req.body
-    const user = await User.findOne({ phone })
+    const { phone, email, password } = req.body
+    
+    // Support login with email or phone
+    const query = email ? { email } : { phone }
+    const user = await User.findOne(query)
+    
     if (!user || !user.isVerified) {
       return res.status(400).json({ message: 'Invalid credentials' })
     }
