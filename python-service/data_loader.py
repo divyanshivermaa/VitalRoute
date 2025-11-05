@@ -95,6 +95,10 @@ def load_data() -> pd.DataFrame:
         if invalid_coords_count > 0:
             print(f"Info: {invalid_coords_count} rows have invalid coordinates (kept for pincode searches)")
         
+        # Ensure we have data left
+        if df.empty:
+            raise ValueError("No hospital records found after processing")
+        
         # CLEAN PINCODE (CRITICAL for filtering)
         if 'Pincode' in df.columns:
             # Convert Pincode column to string, drop decimals, and handle potential errors

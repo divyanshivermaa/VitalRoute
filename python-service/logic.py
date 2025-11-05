@@ -48,11 +48,6 @@ def filter_and_augment(df: pd.DataFrame, user_lat: float, user_lon: float, searc
     print("\n=== START DEBUG ===")
     print(f"Input: lat={user_lat}, lon={user_lon}, radius={search_radius}, pincode={pincode}")
     
-<<<<<<< HEAD
-    # Create a working copy to avoid modifying the original
-    working_df = df.copy()
-=======
-<<<<<<< HEAD
     # Assume the Pincode column is 'Pincode' and convert to string for robust comparison
     df['Pincode_str'] = df['Pincode'].astype(str).str.split('.').str[0]
 
@@ -106,95 +101,12 @@ def filter_and_augment(df: pd.DataFrame, user_lat: float, user_lon: float, searc
 
     # Sort by distance; entries without distance go last
     df_filtered.sort_values(by='distance', inplace=True, na_position='last')
-=======
-    # --- Step 1: Pincode Filter (Exclusive Match) ---
->>>>>>> 9f77d112a6dfc083cbe524dfe053b19840ccb973
     
-    # If no pincode provided, return empty list (pincode is required)
-    if pincode is None:
-        print("No pincode provided - returning empty list")
-        return []
-    
-    # Clean the search pincode
-    pincode_clean = str(pincode).strip()
-    import re
-    pincode_clean = re.sub(r'\D', '', pincode_clean)
-    pincode_clean = pincode_clean.zfill(6)
-    print(f"Cleaned search pincode: {pincode_clean}")
-    
-    # Clean all pincodes in the dataframe
-    working_df['Pincode'] = working_df['Pincode'].astype(str).str.extract(r'(\d{1,6})', expand=False)
-    working_df['Pincode'] = working_df['Pincode'].str.replace(r'\D', '', regex=True)
-    working_df['Pincode'] = working_df['Pincode'].str.zfill(6)
-    
-    # Filter by exact pincode match
-    initial_filter_df = working_df[working_df['Pincode'] == pincode_clean].copy()
-    print(f"Found {len(initial_filter_df)} hospitals for pincode {pincode_clean}")
-    
-    if len(initial_filter_df) == 0:
-        print("No hospitals found for this pincode")
-        return []
-    
-    # --- Step 2: Calculate Centroid and Impute ---
-    # Check if the filtered Pincode has ANY valid coordinates
-    # Convert lat/lon to numeric, treating empty strings as NaN
-    initial_filter_df['lat'] = pd.to_numeric(initial_filter_df['lat'], errors='coerce')
-    initial_filter_df['lon'] = pd.to_numeric(initial_filter_df['lon'], errors='coerce')
-    
-    valid_coords = initial_filter_df.dropna(subset=['lat', 'lon'])
-    
-    if not valid_coords.empty:
-        # Calculate the highly reliable average location from the valid coordinates
-        pincode_centroid_lat = valid_coords['lat'].mean()
-        pincode_centroid_lon = valid_coords['lon'].mean()
-        print(f"Calculated centroid: lat={pincode_centroid_lat}, lon={pincode_centroid_lon}")
-        
-        # Impute missing coordinates with the centroid
-        initial_filter_df['imputed_lat'] = initial_filter_df['lat'].fillna(pincode_centroid_lat)
-        initial_filter_df['imputed_lon'] = initial_filter_df['lon'].fillna(pincode_centroid_lon)
-        
-        # Count how many were imputed
-        imputed_count = initial_filter_df['lat'].isna().sum()
-        print(f"Imputed coordinates for {imputed_count} hospitals")
-    else:
-        # Failsafe: If the entire Pincode has zero coordinates
-        print("No valid coordinates found for this pincode")
-        return []
-    
-    # --- Step 3: Calculate Distance, Sort, and Limit ---
-    # Calculate distance using the imputed coordinates
-    initial_filter_df['distance'] = initial_filter_df.apply(
-        lambda row: calculate_distance(user_lat, user_lon, row['imputed_lat'], row['imputed_lon']), 
-        axis=1
-    )
-    
-    # Apply a final sanity radius filter and sort
-    final_filter_df = initial_filter_df[initial_filter_df['distance'] <= search_radius]
-    final_filter_df = final_filter_df.sort_values('distance')
-    
-    # Remove duplicates based on Hospital_Name only
-    final_filter_df = final_filter_df.drop_duplicates(subset=['Hospital_Name'], keep='first')
-    
-<<<<<<< HEAD
-    # Get up to 10 hospitals to ensure we have at least 5
-    final_filter_df = final_filter_df.head(10)
-=======
-    # Log the top 5 hospitals being returned
-    print("\nTop 5 hospitals by distance:")
-    for idx, row in final_results_df.head(5).iterrows():
-        print(f"{idx+1}. {row['Hospital_Name']} - {row.get('distance', 'N/A')} km")
->>>>>>> 6376a317592c9af144202469061852b10b589d57
-
     # --- Step 3: Augment and Limit Results ---
->>>>>>> 9f77d112a6dfc083cbe524dfe053b19840ccb973
     
     # Convert to list of dictionaries
     results = []
-    for idx, row in final_filter_df.iterrows():
-        # Determine if coordinates were imputed
-        is_imputed = pd.isna(row['lat']) or (row['lat'] == pincode_centroid_lat and row['lon'] == pincode_centroid_lon)
-        
-<<<<<<< HEAD
+    for idx, row in df_filtered.iterrows():
         # Get specialty or care_type
         specialty = row.get('Specialties', '0')
         care_type = row.get('Hospital_Care_Type', '0')
@@ -204,8 +116,6 @@ def filter_and_augment(df: pd.DataFrame, user_lat: float, user_lon: float, searc
         telephone = row.get('Telephone', '0')
         mobile = row.get('Mobile_Number', '0')
         emergency = row.get('Emergency_Num', '0')
-        
-        # Priority: Emergency > Telephone > Mobile
         contact = emergency if emergency and emergency != '0' else (telephone if telephone and telephone != '0' else (mobile if mobile and mobile != '0' else 'Not Available'))
         
         # Add combined address field for frontend
@@ -223,48 +133,25 @@ def filter_and_augment(df: pd.DataFrame, user_lat: float, user_lon: float, searc
         
         address = ', '.join(address_parts)
         
+        # Predict bed availability
+        beds = predict_availability(int(row.get('Sr_No', idx)))
+        
         result = {
             'Hospital_Name': row['Hospital_Name'],
             'Address': address,
             'Pincode': row['Pincode'],
             'Specialty': display_specialty,
             'Contact': contact,
-            'lat': float(row['lat'] if not pd.isna(row['lat']) else pincode_centroid_lat),
-            'lon': float(row['lon'] if not pd.isna(row['lon']) else pincode_centroid_lon),
-            'real_distance_km': round(float(row['distance']), 2),
-            'is_imputed': bool(is_imputed),
-            'coordinates_estimated': bool(is_imputed)
-=======
-        hospital_data = {
-            "Hospital_Name": row["Hospital_Name"],
-            "Specialties": row.get("Discipline_Systems_of_Medicine", "General Care"),
-            "Address": row["Address_Original_First_Line"],
-            "real_distance_km": (round(row['distance'], 2) if pd.notna(row.get('distance')) else None),
-            "general_beds_free": beds['general_beds_free'],
-            "icu_beds_free": beds['icu_beds_free'],
-            "Sr_No": int(row['Sr_No']),
-            "Pincode": row.get('Pincode', ''),
-            "Contact": row.get('Telephone', row.get('Mobile_Number', '')),
-<<<<<<< HEAD
-            "pincode_match": pincode_priority and (row.get('Pincode_str', '') == pincode),
-            "area_match": pincode_priority and (row.get('Pincode_str', '').startswith(pincode[:3]) if pincode else False),
-            "nearby_fallback": not pincode_priority,
-            # include coordinates if present (frontend can compute distance)
-            "lat": (row.get('lat') if pd.notna(row.get('lat')) else None),
-            "lon": (row.get('lon') if pd.notna(row.get('lon')) else None)
-=======
-            "pincode_match": True,  # Always true since we're filtering by exact pincode
-            "area_match": False,
-            "nearby_fallback": False,
-            "lat": row['lat'],
-            "lon": row['lon']
->>>>>>> 6376a317592c9af144202469061852b10b589d57
->>>>>>> 9f77d112a6dfc083cbe524dfe053b19840ccb973
+            'lat': float(row['lat']) if pd.notna(row['lat']) else None,
+            'lon': float(row['lon']) if pd.notna(row['lon']) else None,
+            'real_distance_km': round(float(row['distance']), 2) if pd.notna(row['distance']) else None,
+            'general_beds_free': beds['general_beds_free'],
+            'icu_beds_free': beds['icu_beds_free'],
+            'Sr_No': int(row.get('Sr_No', idx)),
+            'pincode_match': pincode_priority and (row.get('Pincode_str', '') == pincode),
+            'area_match': pincode_priority and (row.get('Pincode_str', '').startswith(pincode[:3]) if pincode else False),
+            'nearby_fallback': not pincode_priority
         }
-        
-        # Add bed availability prediction
-        hospital_id = row.get('Sr_No', idx)
-        result.update(predict_availability(hospital_id))
         
         results.append(result)
     
