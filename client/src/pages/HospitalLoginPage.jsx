@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import React, { useState, useEffect } from 'react';
+import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
-import axios from 'axios';
+import { authService } from '../services/api';
+import { useAuth } from '../hooks/useAuth';
 
 const HospitalLoginPage = () => {
   const [isLogin, setIsLogin] = useState(true);
@@ -18,7 +19,37 @@ const HospitalLoginPage = () => {
     longitude: '',
   });
   const [loading, setLoading] = useState(false);
+  const [searchParams] = useSearchParams();
+  const redirectTo = searchParams.get('redirect') || '/hospital/dashboard';
   const navigate = useNavigate();
+  const { login } = useAuth();
+
+  // Check if user is already logged in
+  useEffect(() => {
+    const checkAuth = async () => {
+      const token = localStorage.getItem('token');
+      if (!token) return;
+
+      try {
+        const response = await authService.me();
+        if (response.data?.user) {
+          const user = response.data.user;
+          if (user.role === 'hospital') {
+            navigate(redirectTo, { replace: true });
+          } else {
+            // If logged in as non-hospital user, redirect to regular dashboard
+            navigate('/dashboard', { replace: true });
+          }
+        }
+      } catch (error) {
+        // Clear invalid auth data
+        localStorage.removeItem('token');
+        localStorage.removeItem('user');
+      }
+    };
+
+    checkAuth();
+  }, [navigate, redirectTo]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -31,29 +62,27 @@ const HospitalLoginPage = () => {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setLoading(true);
-    
+
     try {
       if (isLogin) {
-        // Handle login
-        const response = await axios.post('/api/auth/login', {
+        // Handle login with credentials using AuthContext
+          await login({
           email: formData.email,
           password: formData.password
         });
-        
-        toast.success('Login successful!');
-        navigate('/hospital/dashboard');
+
+          toast.success('Login successful!');
+          // Navigation is handled by AuthContext.login()
       } else {
-        // Handle registration - initiate OTP
-        await axios.post('/api/auth/signup/initiate', {
+        // Handle registration - initiate OTP with hospital role
+        const response = await axios.post('/api/auth/signup/initiate', {
           fullName: formData.name,
           email: formData.email,
           phone: formData.phone,
           password: formData.password,
-          pincode: formData.pincode,
-          latitude: formData.latitude,
-          longitude: formData.longitude
+          role: 'hospital'
         });
-        
+
         setPendingEmail(formData.email);
         setShowOtpVerification(true);
         toast.success('Registration initiated! OTP sent to email.');
@@ -69,13 +98,13 @@ const HospitalLoginPage = () => {
   const handleOtpVerification = async (e) => {
     e.preventDefault();
     setLoading(true);
-    
+
     try {
       await axios.post('/api/auth/signup/verify', {
         email: pendingEmail,
         otp: otp
       });
-      
+
       toast.success('Registration successful! Please log in.');
       setShowOtpVerification(false);
       setIsLogin(true);
@@ -97,8 +126,8 @@ const HospitalLoginPage = () => {
             {showOtpVerification ? 'Verify OTP' : (isLogin ? 'Hospital Login' : 'Hospital Registration')}
           </h1>
           <p className="text-gray-600 mt-2">
-            {showOtpVerification ? 'Enter the OTP sent to your email address' : 
-             (isLogin ? 'Sign in to manage your hospital' : 'Create a new hospital account')}
+            {showOtpVerification ? 'Enter the OTP sent to your email address' :
+              (isLogin ? 'Sign in to manage your hospital' : 'Create a new hospital account')}
           </p>
         </div>
 
@@ -143,137 +172,137 @@ const HospitalLoginPage = () => {
             </form>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-6">
-            {!isLogin && (
-              <>
-                <div>
-                  <label htmlFor="name" className="block text-sm font-medium text-gray-700">
-                    Hospital Name
-                  </label>
-                  <input
-                    type="text"
-                    id="name"
-                    name="name"
-                    value={formData.name}
-                    onChange={handleChange}
-                    className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-[#00C2A8] focus:ring focus:ring-[#00C2A8] focus:ring-opacity-50"
-                    required={!isLogin}
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-4">
+              {!isLogin && (
+                <>
                   <div>
-                    <label htmlFor="latitude" className="block text-sm font-medium text-gray-700">
-                      Latitude
+                    <label htmlFor="name" className="block text-sm font-medium text-gray-700">
+                      Hospital Name
                     </label>
                     <input
-                      type="number"
-                      id="latitude"
-                      name="latitude"
-                      step="any"
-                      value={formData.latitude}
+                      type="text"
+                      id="name"
+                      name="name"
+                      value={formData.name}
                       onChange={handleChange}
                       className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-[#00C2A8] focus:ring focus:ring-[#00C2A8] focus:ring-opacity-50"
                       required={!isLogin}
                     />
                   </div>
+
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <label htmlFor="latitude" className="block text-sm font-medium text-gray-700">
+                        Latitude
+                      </label>
+                      <input
+                        type="number"
+                        id="latitude"
+                        name="latitude"
+                        step="any"
+                        value={formData.latitude}
+                        onChange={handleChange}
+                        className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-[#00C2A8] focus:ring focus:ring-[#00C2A8] focus:ring-opacity-50"
+                        required={!isLogin}
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="longitude" className="block text-sm font-medium text-gray-700">
+                        Longitude
+                      </label>
+                      <input
+                        type="number"
+                        id="longitude"
+                        name="longitude"
+                        step="any"
+                        value={formData.longitude}
+                        onChange={handleChange}
+                        className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-[#00C2A8] focus:ring focus:ring-[#00C2A8] focus:ring-opacity-50"
+                        required={!isLogin}
+                      />
+                    </div>
+                  </div>
+
                   <div>
-                    <label htmlFor="longitude" className="block text-sm font-medium text-gray-700">
-                      Longitude
+                    <label htmlFor="pincode" className="block text-sm font-medium text-gray-700">
+                      Pincode
                     </label>
                     <input
-                      type="number"
-                      id="longitude"
-                      name="longitude"
-                      step="any"
-                      value={formData.longitude}
+                      type="text"
+                      id="pincode"
+                      name="pincode"
+                      value={formData.pincode}
                       onChange={handleChange}
                       className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-[#00C2A8] focus:ring focus:ring-[#00C2A8] focus:ring-opacity-50"
                       required={!isLogin}
                     />
                   </div>
-                </div>
 
-                <div>
-                  <label htmlFor="pincode" className="block text-sm font-medium text-gray-700">
-                    Pincode
-                  </label>
-                  <input
-                    type="text"
-                    id="pincode"
-                    name="pincode"
-                    value={formData.pincode}
-                    onChange={handleChange}
-                    className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-[#00C2A8] focus:ring focus:ring-[#00C2A8] focus:ring-opacity-50"
-                    required={!isLogin}
-                  />
-                </div>
+                  <div>
+                    <label htmlFor="phone" className="block text-sm font-medium text-gray-700">
+                      Phone Number (Optional)
+                    </label>
+                    <input
+                      type="tel"
+                      id="phone"
+                      name="phone"
+                      value={formData.phone}
+                      onChange={handleChange}
+                      className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-[#00C2A8] focus:ring focus:ring-[#00C2A8] focus:ring-opacity-50"
+                    />
+                  </div>
+                </>
+              )}
 
-                <div>
-                  <label htmlFor="phone" className="block text-sm font-medium text-gray-700">
-                    Phone Number (Optional)
-                  </label>
-                  <input
-                    type="tel"
-                    id="phone"
-                    name="phone"
-                    value={formData.phone}
-                    onChange={handleChange}
-                    className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-[#00C2A8] focus:ring focus:ring-[#00C2A8] focus:ring-opacity-50"
-                  />
-                </div>
-              </>
-            )}
+              <div>
+                <label htmlFor="email" className="block text-sm font-medium text-gray-700">
+                  Email Address
+                </label>
+                <input
+                  type="email"
+                  id="email"
+                  name="email"
+                  value={formData.email}
+                  onChange={handleChange}
+                  className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-[#00C2A8] focus:ring focus:ring-[#00C2A8] focus:ring-opacity-50"
+                  required
+                />
+              </div>
 
-            <div>
-              <label htmlFor="email" className="block text-sm font-medium text-gray-700">
-                Email Address
-              </label>
-              <input
-                type="email"
-                id="email"
-                name="email"
-                value={formData.email}
-                onChange={handleChange}
-                className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-[#00C2A8] focus:ring focus:ring-[#00C2A8] focus:ring-opacity-50"
-                required
-              />
-            </div>
+              <div>
+                <label htmlFor="password" className="block text-sm font-medium text-gray-700">
+                  Password
+                </label>
+                <input
+                  type="password"
+                  id="password"
+                  name="password"
+                  value={formData.password}
+                  onChange={handleChange}
+                  className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-[#00C2A8] focus:ring focus:ring-[#00C2A8] focus:ring-opacity-50"
+                  required
+                  minLength={10}
+                  title="Password must be at least 10 characters long and contain letters, numbers, and special characters"
+                />
+              </div>
 
-            <div>
-              <label htmlFor="password" className="block text-sm font-medium text-gray-700">
-                Password
-              </label>
-              <input
-                type="password"
-                id="password"
-                name="password"
-                value={formData.password}
-                onChange={handleChange}
-                className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-[#00C2A8] focus:ring focus:ring-[#00C2A8] focus:ring-opacity-50"
-                required
-                minLength={10}
-                title="Password must be at least 10 characters long and contain letters, numbers, and special characters"
-              />
-            </div>
-
-            <div>
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full flex justify-center py-2 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-[#00C2A8] hover:bg-[#00a893] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#00C2A8] disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {loading ? (
-                  'Processing...'
-                ) : isLogin ? (
-                  'Sign In'
-                ) : (
-                  'Register'
-                )}
-              </button>
-            </div>
-          </form>
+              <div>
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full flex justify-center py-2 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-[#00C2A8] hover:bg-[#00a893] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#00C2A8] disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {loading ? (
+                    'Processing...'
+                  ) : isLogin ? (
+                    'Sign In'
+                  ) : (
+                    'Register'
+                  )}
+                </button>
+              </div>
+            </form>
           )}
-          
+
           {!showOtpVerification && (
             <div className="mt-4 text-center">
               <button

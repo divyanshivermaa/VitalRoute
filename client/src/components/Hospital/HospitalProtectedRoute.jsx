@@ -1,26 +1,9 @@
-import { Navigate } from 'react-router-dom';
-import { useState, useEffect } from 'react';
-import axios from 'axios';
+import { Navigate, useLocation } from 'react-router-dom';
+import { useAuth } from '../../hooks/useAuth';
 
 const HospitalProtectedRoute = ({ children }) => {
-  const [isAuthenticated, setIsAuthenticated] = useState(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    const checkAuth = async () => {
-      try {
-        // Check if user is authenticated via session
-        await axios.get('/api/auth/me');
-        setIsAuthenticated(true);
-      } catch (error) {
-        setIsAuthenticated(false);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    checkAuth();
-  }, []);
+  const { user, isAuthenticated, loading } = useAuth();
+  const location = useLocation();
 
   if (loading) {
     return (
@@ -31,11 +14,17 @@ const HospitalProtectedRoute = ({ children }) => {
   }
 
   if (!isAuthenticated) {
-    // Redirect to login if not authenticated
-    return <Navigate to="/hospital/login" replace />;
+    // Redirect to login with the current location to redirect back after login
+    return <Navigate to={`/hospital/login?redirect=${encodeURIComponent(location.pathname)}`} replace />;
   }
 
-  // If authenticated, render the children
+  // Check if user has hospital role
+  if (user?.role !== 'hospital') {
+    // If logged in but not a hospital, redirect to main dashboard or show unauthorized
+    return <Navigate to="/dashboard" replace />;
+  }
+
+  // If authenticated and is hospital, render the children
   return children;
 };
 

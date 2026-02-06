@@ -144,6 +144,70 @@ const SymptomSearch = () => {
                     <p className="text-sm text-gray-700">{results.possibleReasons.join(', ')}</p>
                   </div>
                 )}
+                {/* Matching Diseases from CSV Data */}
+                {results.matchingDiseases && results.matchingDiseases.length > 0 && (
+                  <div>
+                    <h3 className="font-semibold text-gray-700 mb-3 flex items-center">
+                      <svg className="w-5 h-5 mr-2" style={{ color: '#00C2A8' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                      </svg>
+                      Matching Diseases ({results.matchingDiseases.length})
+                    </h3>
+                    <div className="space-y-4">
+                      {results.matchingDiseases.map((disease, index) => (
+                        <div key={index} className="border border-gray-200 rounded-lg p-4 hover:shadow-md transition-shadow">
+                          <div className="flex justify-between items-start mb-3">
+                            <h4 className="font-semibold text-primary text-lg">{disease.name}</h4>
+                            <span className={`px-3 py-1 rounded-full text-sm font-semibold ${
+                              disease.matchPercentage >= 75 ? 'bg-green-100 text-green-800' :
+                              disease.matchPercentage >= 50 ? 'bg-yellow-100 text-yellow-800' :
+                              'bg-gray-100 text-gray-800'
+                            }`}>
+                              {disease.matchPercentage}% Match
+                            </span>
+                          </div>
+                          
+                          {disease.description && (
+                            <p className="text-gray-700 mb-3 text-sm leading-relaxed">{disease.description}</p>
+                          )}
+                          
+                          {disease.symptoms && disease.symptoms.length > 0 && (
+                            <div className="mb-3">
+                              <h5 className="font-medium text-gray-700 mb-2 text-sm">Symptoms:</h5>
+                              <div className="flex flex-wrap gap-2">
+                                {disease.symptoms.map((symptom, idx) => (
+                                  <span
+                                    key={idx}
+                                    className={`px-2 py-1 rounded text-xs font-medium ${
+                                      disease.matchedSymptoms && disease.matchedSymptoms.includes(symptom)
+                                        ? 'bg-teal-100 text-teal-700 border border-teal-200'
+                                        : 'bg-gray-50 text-gray-600'
+                                    }`}
+                                  >
+                                    {symptom.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase())}
+                                    {disease.matchedSymptoms && disease.matchedSymptoms.includes(symptom) && ' ✓'}
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                          
+                          {disease.precautions && disease.precautions.length > 0 && (
+                            <div>
+                              <h5 className="font-medium text-gray-700 mb-2 text-sm">Recommended Precautions:</h5>
+                              <ul className="list-disc list-inside text-sm text-gray-600 space-y-1">
+                                {disease.precautions.map((precaution, idx) => (
+                                  <li key={idx}>{precaution}</li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 {/* Identified Symptoms */}
                 {results.identifiedSymptoms && results.identifiedSymptoms.length > 0 && (
                   <div>

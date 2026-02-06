@@ -49,13 +49,16 @@ const BookingConfirmation = () => {
 
   return (
     <div className="max-w-3xl mx-auto px-4 py-12">
-      <h1 className="text-3xl font-bold text-green-700 mb-2">{data.statusText || 'Booking Confirmed'}</h1>
-      <p className="text-gray-600 mb-6">Your ambulance has been dispatched.</p>
+      <h1 className="text-3xl font-bold text-green-700 mb-2">Booking is Confirmed!</h1>
+      <p className="text-gray-600 mb-6">Your ambulance has been dispatched and is on the way.</p>
 
       <div className="grid grid-cols-1 gap-4">
         <div className="card">
           <h2 className="text-xl font-semibold text-primary mb-2">Hospital</h2>
           <p className="text-gray-800">{data.hospitalName}</p>
+          {data.hospitalAddress && (
+            <p className="text-gray-600 text-sm mt-1">{data.hospitalAddress}</p>
+          )}
         </div>
         <div className="card grid grid-cols-2 gap-4">
           <div>

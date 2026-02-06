@@ -1,52 +1,119 @@
-import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
+import React from 'react';
+import { Routes, Route } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
-import Navbar from './components/Navbar';
-import Dashboard from './pages/Dashboard';
-import HomePage from './pages/HomePage';
-import AmbulanceRouting from './pages/AmbulanceRouting';
-import BookingReview from './pages/BookingReview';
-import BookingSuccessScreen from './pages/BookingSuccessScreen';
-import SymptomSearch from './pages/SymptomSearch';
+
+// Pages
+import PortalSelectionPage from './pages/PortalSelectionPage';
 import Login from './pages/Login';
 import Signup from './pages/Signup';
-import Profile from './pages/Profile';
 import ForgotPassword from './pages/ForgotPassword';
-import PortalSelectionPage from './pages/PortalSelectionPage';
 import HospitalLoginPage from './pages/HospitalLoginPage';
 import HospitalDashboardPage from './pages/HospitalDashboardPage';
+import Dashboard from './pages/Dashboard';
+import AmbulanceRouting from './pages/AmbulanceRouting';
+import SymptomSearch from './pages/SymptomSearch';
+import Profile from './pages/Profile';
+import BookingReview from './pages/BookingReview';
+import BookingConfirmation from './pages/BookingConfirmation';
+import BookingSuccessScreen from './pages/BookingSuccessScreen';
+import HomePage from './pages/HomePage';
+
+// Components
+import Navbar from './components/Navbar';
+import ProtectedRoute from './components/ProtectedRoute';
 import HospitalProtectedRoute from './components/Hospital/HospitalProtectedRoute';
+import RoleBasedRedirect from './components/RoleBasedRedirect';
 
 function App() {
   return (
-    <Router>
+    <>
       <Toaster position="top-right" />
-      <div className="min-h-screen bg-gray-50">
-        <Routes>
-          <Route path="/" element={<PortalSelectionPage />} />
-          <Route path="/user" element={<HomePage />} />
-          <Route path="/dashboard" element={<><Navbar /><Dashboard /></>} />
-          <Route path="/routing" element={<><Navbar /><AmbulanceRouting /></>} />
-          <Route path="/symptom-search" element={<><Navbar /><SymptomSearch /></>} />
-          <Route path="/login" element={<><Navbar /><Login /></>} />
-          <Route path="/signup" element={<><Navbar /><Signup /></>} />
-          <Route path="/profile" element={<><Navbar /><Profile /></>} />
-          <Route path="/forgot-password" element={<><Navbar /><ForgotPassword /></>} />
-          <Route path="/booking/review" element={<><Navbar /><BookingReview /></>} />
-          <Route path="/booking/success" element={<><Navbar /><BookingSuccessScreen /></>} />
-          
-          {/* Hospital Routes */}
-          <Route path="/hospital/login" element={<HospitalLoginPage />} />
-          <Route 
-            path="/hospital/dashboard" 
-            element={
-              <HospitalProtectedRoute>
-                <HospitalDashboardPage />
-              </HospitalProtectedRoute>
-            } 
-          />
-        </Routes>
-      </div>
-    </Router>
+      <Routes>
+        {/* Public Routes */}
+        <Route path="/" element={<PortalSelectionPage />} />
+        <Route path="/login" element={<Login />} />
+        <Route path="/signup" element={<Signup />} />
+        <Route path="/forgot-password" element={<ForgotPassword />} />
+        {/* Hospital Public Routes */}
+        <Route path="/hospital/login" element={<HospitalLoginPage />} />
+        {/* Hospital Protected Routes */}
+        <Route
+          path="/hospital/dashboard"
+          element={
+            <HospitalProtectedRoute>
+              <HospitalDashboardPage />
+            </HospitalProtectedRoute>
+          }
+        />
+        {/* User Protected Routes */}
+        <Route
+          path="/dashboard"
+          element={
+            <ProtectedRoute>
+              <Navbar />
+              <Dashboard />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/routing"
+          element={
+            <ProtectedRoute>
+              <Navbar />
+              <AmbulanceRouting />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/symptom-search"
+          element={
+            <ProtectedRoute>
+              <Navbar />
+              <SymptomSearch />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/profile"
+          element={
+            <ProtectedRoute>
+              <Navbar />
+              <Profile />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/booking/review"
+          element={
+            <ProtectedRoute>
+              <Navbar />
+              <BookingReview />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/booking/confirmation"
+          element={
+            <ProtectedRoute>
+              <Navbar />
+              <BookingConfirmation />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/booking/success"
+          element={
+            <ProtectedRoute>
+              <Navbar />
+              <BookingSuccessScreen />
+            </ProtectedRoute>
+          }
+        />
+        <Route path="/user" element={<HomePage />} />
+        {/* Catch-all route */}
+        <Route path="*" element={<RoleBasedRedirect />} />
+      </Routes>
+    </>
   );
 }
 

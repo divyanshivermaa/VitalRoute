@@ -19,35 +19,177 @@ const analyzeSymptomsWithNLP = async (query) => {
     // PLACEHOLDER: Replace with actual NLP API call
     // Example: OpenAI GPT API, Healthcare NLP API, etc.
 
-    // Simulated NLP analysis
+    // Simulated NLP analysis with better symptom mapping
     const symptoms = []
     const lowerQuery = query.toLowerCase()
 
-    // Basic keyword extraction (in production, use proper NLP)
-    if (lowerQuery.includes('chest pain') || lowerQuery.includes('chest')) {
-        symptoms.push('Chest Pain')
+    // Enhanced symptom extraction that matches CSV data
+    const symptomMapping = {
+        // Vertigo related
+        'vertigo': 'spinning_movements',
+        'spinning': 'spinning_movements',
+        'dizzy': 'spinning_movements',
+        'dizziness': 'spinning_movements',
+        
+        // Gastrointestinal
+        'vomiting': 'vomiting',
+        'vomit': 'vomiting',
+        'nausea': 'nausea',
+        'nauseous': 'nausea',
+        
+        // Pain related
+        'headache': 'headache',
+        'head pain': 'headache',
+        'migraine': 'headache',
+        
+        // Skin related
+        'skin rash': 'skin_rash',
+        'rash': 'skin_rash',
+        'pimples': 'pus_filled_pimples',
+        'acne': 'pus_filled_pimples',
+        'blackheads': 'blackheads',
+        'scarring': 'scurring',
+        'scars': 'scurring',
+        'itching': 'itching',
+        'itchy': 'itching',
+        'nodal skin eruptions': 'nodal_skin_eruptions',
+        'skin eruption': 'nodal_skin_eruptions',
+        'dischromic patches': 'dischromic _patches',
+        'discolored patches': 'dischromic _patches',
+        
+        // General symptoms
+        'fever': 'high_fever',
+        'temperature': 'high_fever',
+        'high temperature': 'high_fever',
+        'chills': 'chills',
+        'shivering': 'shivering',
+        'shiver': 'shivering',
+        'fatigue': 'fatigue',
+        'tired': 'fatigue',
+        'exhausted': 'fatigue',
+        'lethargy': 'lethargy',
+        'lethargic': 'lethargy',
+        'restlessness': 'restlessness',
+        'restless': 'restlessness',
+        
+        // Liver/jaundice related
+        'yellowish skin': 'yellowish_skin',
+        'yellow skin': 'yellowish_skin',
+        'jaundice': 'yellowish_skin',
+        'yellow eyes': 'yellowish_skin',
+        
+        // Abdominal related
+        'abdominal pain': 'abdominal_pain',
+        'stomach pain': 'abdominal_pain',
+        'belly pain': 'abdominal_pain',
+        'stomach swelling': 'swelling_of_stomach',
+        'swelling': 'swelling_of_stomach',
+        'bloated': 'swelling_of_stomach',
+        'bloating': 'swelling_of_stomach',
+        
+        // Systemic symptoms
+        'muscle wasting': 'muscle_wasting',
+        'muscle loss': 'muscle_wasting',
+        'muscle weakness': 'muscle_weakness',
+        'weak muscles': 'muscle_weakness',
+        'weight loss': 'weight_loss',
+        'losing weight': 'weight_loss',
+        
+        // Throat related
+        'patches in throat': 'patches_in_throat',
+        'sore throat': 'patches_in_throat',
+        'throat patches': 'patches_in_throat',
+        'ulcers on tongue': 'ulcers_on_tongue',
+        'tongue ulcers': 'ulcers_on_tongue',
+        
+        // HIV related
+        'extra marital contacts': 'extra_marital_contacts',
+        
+        // Chest related
+        'chest pain': 'chest_pain',
+        'chest': 'chest_pain',
+        'chest discomfort': 'chest_pain',
+        
+        // Breathing related
+        'breathing': 'shortness_of_breath',
+        'breath': 'shortness_of_breath',
+        'shortness of breath': 'shortness_of_breath',
+        'difficulty breathing': 'shortness_of_breath',
+        'can\'t breathe': 'shortness_of_breath',
+        'breathlessness': 'breathlessness',
+        'breathless': 'breathlessness',
+        
+        // Cold/Allergy related
+        'continuous sneezing': 'continuous_sneezing',
+        'sneezing': 'continuous_sneezing',
+        'sneeze': 'continuous_sneezing',
+        'watering from eyes': 'watering_from_eyes',
+        'watery eyes': 'watering_from_eyes',
+        'eyes watering': 'watering_from_eyes',
+        'cough': 'cough',
+        
+        // Joint related
+        'swelling joints': 'swelling_joints',
+        'joint swelling': 'swelling_joints',
+        'joint pain': 'joint_pain',
+        'painful joints': 'swelling_joints',
+        'stiff neck': 'stiff_neck',
+        'neck stiffness': 'stiff_neck',
+        'movement stiffness': 'movement_stiffness',
+        'stiff movement': 'movement_stiffness',
+        
+        // Back related
+        'back pain': 'back_pain',
+        'backache': 'back_pain',
+        
+        // Limb related
+        'weakness in limbs': 'weakness_in_limbs',
+        'weak limbs': 'weakness_in_limbs',
+        'limb weakness': 'weakness_in_limbs',
+        
+        // Digestive related
+        'constipation': 'constipation',
+        'constipated': 'constipation',
+        'pain during bowel movements': 'pain_during_bowel_movements',
+        'painful bowel movement': 'pain_during_bowel_movements',
+        'pain in anal region': 'pain_in_anal_region',
+        'anal pain': 'pain_in_anal_region',
+        'bloody stool': 'bloody_stool',
+        'blood in stool': 'bloody_stool',
+        'diarrhea': 'diarrhoea',
+        'diarrhoea': 'diarrhoea',
+        'sunken eyes': 'sunken_eyes',
+        'dehydration': 'dehydration',
+        'dehydrated': 'dehydration',
+        
+        // Other symptoms
+        'sweating': 'sweating',
+        'sweat': 'sweating',
+        'stomach pain': 'stomach_pain',
+        'acidity': 'acidity',
+        'acid reflux': 'acidity',
+        'heartburn': 'acidity',
+        'burning micturition': 'burning_micturition',
+        'burning urination': 'burning_micturition',
+        'painful urination': 'burning_micturition',
+        
+        // General pain fallbacks
+        'pain': 'pain',
+        'ache': 'pain',
+        'aching': 'pain',
+        'hurt': 'pain',
+        'hurting': 'pain'
     }
-    if (lowerQuery.includes('breathing') || lowerQuery.includes('breath')) {
-        symptoms.push('Difficulty Breathing')
+
+    // Check for mapped symptoms first
+    for (const [key, value] of Object.entries(symptomMapping)) {
+        if (lowerQuery.includes(key)) {
+            symptoms.push(value)
+            console.log(`Matched symptom: "${key}" -> "${value}"`)
+        }
     }
-    if (lowerQuery.includes('fever') || lowerQuery.includes('temperature')) {
-        symptoms.push('Fever')
-    }
-    if (lowerQuery.includes('headache') || lowerQuery.includes('head')) {
-        symptoms.push('Headache')
-    }
-    if (lowerQuery.includes('nausea') || lowerQuery.includes('vomit')) {
-        symptoms.push('Nausea')
-    }
-    if (lowerQuery.includes('dizzy') || lowerQuery.includes('dizziness')) {
-        symptoms.push('Dizziness')
-    }
-    if (lowerQuery.includes('pain')) {
-        symptoms.push('Pain')
-    }
-    if (lowerQuery.includes('ache') || lowerQuery.includes('aching')) {
-        symptoms.push('Body Ache')
-    }
+
+    console.log(`Extracted symptoms from query "${query}":`, symptoms);
 
     // If no specific symptoms found, extract general terms
     if (symptoms.length === 0) {

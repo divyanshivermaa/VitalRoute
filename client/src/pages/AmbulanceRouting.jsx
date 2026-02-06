@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { useAuth } from '../context/AuthContext'
+import { useAuth } from '../hooks/useAuth'
 import RecommendationCard from '../components/RecommendationCard'
 
 const AmbulanceRouting = () => {
@@ -11,6 +11,7 @@ const AmbulanceRouting = () => {
   const [loading, setLoading] = useState(false)
   const [routeResult, setRouteResult] = useState(null)
   const [userLocation, setUserLocation] = useState(null);
+  const [searchLocation, setSearchLocation] = useState(null);
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
   const [city, setCity] = useState('');
@@ -79,7 +80,7 @@ const AmbulanceRouting = () => {
         if (cancelled) return;
 
         const { latitude, longitude } = position.coords;
-        setUserLocation({ lat: latitude, lng: longitude });
+        setUserLocation({ lat: latitude, lon: longitude });
         setGeoDenied(false);
 
         // Get city name and pincode
@@ -163,7 +164,7 @@ const AmbulanceRouting = () => {
     return hospitalNames.map((name, index) => {
       // Generate random coordinates near the search location (within ~5km)
       const lat = location.lat + (Math.random() * 0.05 - 0.025);
-      const lng = location.lng + (Math.random() * 0.05 - 0.025);
+      const lon = location.lon + (Math.random() * 0.05 - 0.025);
 
       return {
         Hospital_ID: `H${100 + index}`,
@@ -171,7 +172,7 @@ const AmbulanceRouting = () => {
         Address: `${100 + index * 50} ${cityName || 'Main'} St, ${cityName || 'City'}`,
         Pincode: pin || `10000${index}`,
         lat: lat,
-        lng: lng,
+        lon: lon,
         Specialties: getRandomSpecialties(),
         Contact: `+91 98765 ${10000 + index}`,
         // Add additional hospital details that might be needed
@@ -287,15 +288,15 @@ const AmbulanceRouting = () => {
       setBookingStep('idle');
 
       // Initialize search variables
-      let searchLocation = {};
+      let searchLocationData = {};
       let foundCity = city;
       let foundPincode = pincode;
 
       if (isUsingGPS && userLocation) {
         // Use current location if GPS is enabled
-        searchLocation = {
+        searchLocationData = {
           lat: userLocation.lat,
-          lng: userLocation.lng,
+          lon: userLocation.lon,
           city: city,
           pincode: pincode
         };
@@ -321,9 +322,9 @@ const AmbulanceRouting = () => {
 
         // Use the first result
         const location = data[0];
-        searchLocation = {
+        searchLocationData = {
           lat: parseFloat(location.lat),
-          lng: parseFloat(location.lon),
+          lon: parseFloat(location.lon),
           displayName: location.display_name
         };
         
@@ -356,14 +357,17 @@ const AmbulanceRouting = () => {
       // For manual search, prioritize pincode if provided, otherwise use city-based search
       const searchPincode = isUsingGPS ? foundPincode : pincode || foundPincode;
       console.log('Fetching hospitals with:', {
-        lat: searchLocation.lat,
-        lng: searchLocation.lng,
+        lat: searchLocationData.lat,
+        lon: searchLocationData.lon,
         pincode: searchPincode,
         city: foundCity,
         isUsingGPS
       });
       
-      const hospitals = await fetchHospitals(searchLocation.lat, searchLocation.lng, null); // Temporarily remove pincode filter
+      // Set the search location state for use in the debounced effect
+      setSearchLocation(searchLocationData);
+      
+      const hospitals = await fetchHospitals(searchLocationData.lat, searchLocationData.lon, null); // Temporarily remove pincode filter
 
       if (!hospitals || hospitals.length === 0) {
         if (foundPincode) {
@@ -403,7 +407,7 @@ const AmbulanceRouting = () => {
           Contact: hospital.Contact || 'Contact not available',
           Specialties: hospital.Specialties || 'General',
           lat: hospital.lat ?? null,
-          lng: hospital.lon ?? null,
+          lon: hospital.lon ?? null,
         };
       });
 
@@ -471,13 +475,14 @@ const AmbulanceRouting = () => {
       return
     }
 
-    // Extract coordinates from origin string (format: "lat, lng")
-    const extractCoords = (coordStr) => {
-      const coords = coordStr.split(',').map(Number).filter(n => !isNaN(n))
-      return coords.length === 2 ? { lat: coords[0], lng: coords[1] } : null
+    // Get actual coordinates from userLocation or searchLocation
+    let coords = null;
+    if (isUsingGPS && userLocation) {
+      coords = { lat: userLocation.lat, lon: userLocation.lon };
+    } else if (searchLocation && searchLocation.lat && searchLocation.lon) {
+      coords = { lat: searchLocation.lat, lon: searchLocation.lon };
     }
 
-    const coords = extractCoords(origin)
     if (!coords) {
       setRecommendations([])
       return
@@ -487,7 +492,7 @@ const AmbulanceRouting = () => {
     const t = setTimeout(async () => {
       try {
         // Use the correct API endpoint (Python service on port 8000)
-        const apiUrl = `http://localhost:8000/api/data/hospitals?lat=${coords.lat}&lon=${coords.lng}&radius=100&_t=${Date.now()}`
+        const apiUrl = `http://localhost:8000/api/data/hospitals?lat=${coords.lat}&lon=${coords.lon}&radius=100&_t=${Date.now()}`
         const res = await fetch(apiUrl, {
           method: 'GET',
           headers: {
@@ -519,7 +524,28 @@ const AmbulanceRouting = () => {
     }
   }, [patientCondition, origin, geoDenied, manualOriginMode])
 
+  // Debug: Track selectedHospital changes
+  useEffect(() => {
+    if (selectedHospital) {
+      console.log('selectedHospital state updated:', {
+        name: selectedHospital.Hospital_Name,
+        lat: selectedHospital.lat,
+        lon: selectedHospital.lon,
+        latType: typeof selectedHospital.lat,
+        lonType: typeof selectedHospital.lon,
+        fullObject: selectedHospital
+      });
+    }
+  }, [selectedHospital]);
+
   const handleSelectRecommendation = async (hospital) => {
+    console.log('Hospital selected from API:', {
+      name: hospital.Hospital_Name,
+      lat: hospital.lat,
+      lon: hospital.lon,
+      latType: typeof hospital.lat,
+      lonType: typeof hospital.lon
+    });
     setSelectedHospital(hospital)
     // Use Hospital_Name as the display name
     setDestination(hospital.Hospital_Name || 'Selected Hospital')
@@ -533,7 +559,7 @@ const AmbulanceRouting = () => {
       
       if (isUsingGPS && userLocation) {
         originLat = userLocation.lat;
-        originLng = userLocation.lng;
+        originLng = userLocation.lon;
       } else {
         // Use the last searched location or fallback to hospital location
         originLat = 28.6139; // Default to Delhi if no location
@@ -542,7 +568,7 @@ const AmbulanceRouting = () => {
       
       // Get hospital coordinates
       let destLat = hospital.lat;
-      let destLng = hospital.lng;
+      let destLng = hospital.lon;
       
       // If hospital doesn't have coordinates, geocode the hospital address
       if (!destLat || !destLng) {
@@ -581,7 +607,7 @@ const AmbulanceRouting = () => {
         aiRecommendation: getAIRecommendation(hospital),
         destination: {
           lat: destLat,
-          lng: destLng,
+          lon: destLng,
           name: hospital.Hospital_Name,
           address: hospital.Address
         }
@@ -642,7 +668,7 @@ const AmbulanceRouting = () => {
         hospitalId: selectedHospital?.Sr_No || selectedHospital?.Hospital_ID || null,
         hospitalName: selectedHospital?.Hospital_Name || '',
         lat: coords?.lat ?? null,
-        lon: coords?.lng ?? null,
+        lon: coords?.lon ?? null,
         patientCondition: patientCondition || null,
       }
       const res = await fetch('/api/ambulance/book', {
@@ -668,63 +694,46 @@ const AmbulanceRouting = () => {
     setBookingStep('tracking')
   }
 
-  // New: Final booking flow – POST to booking API and navigate to confirmation page
+  // New: Final booking flow – navigate to review page with all data
   const bookAmbulanceNow = async () => {
-    // Always attempt to book, then redirect to confirmation even on failure (with placeholders)
-    let booking = null
-    let profile = null
     try {
       if (!selectedHospital) throw new Error('Please select a hospital')
-      const coords = isUsingGPS && userLocation ? userLocation : userLocation || {}
-      const payload = {
+      
+      // Get origin coordinates (current location or searched location)
+      let originLat, originLng;
+      if (isUsingGPS && userLocation) {
+        originLat = userLocation.lat;
+        originLng = userLocation.lon;
+      } else {
+        // Use the last searched location or default
+        originLat = 28.6139; // Default to Delhi if no location
+        originLng = 77.2090;
+      }
+      
+      // Prepare review data with all required information
+      const reviewData = {
         hospitalId: selectedHospital.Sr_No || selectedHospital.Hospital_ID || selectedHospital.id,
         hospitalName: selectedHospital.Hospital_Name,
-        userLat: coords.lat ?? null,
-        userLng: coords.lng ?? null,
-        patientCondition: patientCondition || null,
-      }
-      const res = await fetch('/api/ambulance/book', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify(payload)
-      })
-      if (res.ok) booking = await res.json()
-      // Fetch minimal profile info (non-blocking)
-      try {
-        const me = await fetch('/api/auth/me', { credentials: 'include' })
-        if (me.ok) profile = await me.json()
-      } catch { }
-    } catch (e) {
-      console.error('Booking error:', e)
-      // swallow error; we still redirect with placeholders
-    } finally {
-      const extractName = (p) => {
-        if (!p) return ''
-        const u = p.user || p.data || p
-        const first = u.firstName || u.given_name || ''
-        const last = u.lastName || u.family_name || ''
-        const composed = `${first} ${last}`.trim()
-        return u.fullName || u.full_name || u.displayName || u.name || composed
-      }
-      const extractPhone = (p) => {
-        if (!p) return ''
-        const u = p.user || p.data || p
-        return u.phone || u.phoneNumber || u.mobile || u.contact || ''
-      }
-
-      const confirmation = {
-        statusText: 'Booking Confirmed. Ambulance En Route.',
-        hospitalName: selectedHospital?.Hospital_Name || 'Selected Hospital',
-        distanceKm: booking?.distanceKm ?? (selectedHospital?.real_distance_km ?? null),
-        etaMin: booking?.etaMin ?? null,
-        price: booking?.price ?? booking?.fare ?? null,
-        patientName: extractName(profile),
-        phone: extractPhone(profile),
-        bookingId: booking?.bookingId || booking?.id || null,
-      }
-      try { sessionStorage.setItem('bookingConfirmation', JSON.stringify(confirmation)) } catch { }
+        hospitalAddress: selectedHospital.Address,
+        userLat: originLat,
+        userLng: originLng,
+        patientCondition: patientCondition || 'Emergency',
+        distanceKm: selectedHospital.real_distance_km || null,
+        etaMin: selectedHospital.real_distance_km ? Math.ceil(selectedHospital.real_distance_km * 2) + 5 : null,
+        price: calculatedFare || null,
+        priorityLevel: priorityLevel,
+        ambulanceType: ambulanceType
+      };
+      
+      // Store data for review page
+      sessionStorage.setItem('bookingReviewData', JSON.stringify(reviewData));
+      
+      // Navigate to review page
       window.location.href = '/booking/review';
+      
+    } catch (e) {
+      console.error('Error preparing booking review:', e);
+      setError(e.message || 'Failed to prepare booking. Please try again.');
     }
   }
 
@@ -753,7 +762,7 @@ const AmbulanceRouting = () => {
 
       if (data && data.length > 0) {
         const { lat, lon, display_name } = data[0];
-        setUserLocation({ lat: parseFloat(lat), lng: parseFloat(lon) });
+        setUserLocation({ lat: parseFloat(lat), lon: parseFloat(lon) });
         setOrigin(display_name.split(',')[0]);
         setError('');
       } else {
@@ -1117,7 +1126,14 @@ const AmbulanceRouting = () => {
                 onClick={() => {
                   if (selectedHospital) {
                     // Handle get directions
-                    const url = `https://www.google.com/maps/dir/?api=1&destination=${selectedHospital.lat},${selectedHospital.lng}`;
+                    console.log('Selected hospital coordinates:', {
+                      lat: selectedHospital.lat,
+                      lon: selectedHospital.lon,
+                      latType: typeof selectedHospital.lat,
+                      lonType: typeof selectedHospital.lon
+                    });
+                    const url = `https://www.google.com/maps/dir/?api=1&destination=${selectedHospital.lat},${selectedHospital.lon}`;
+                    console.log('Google Maps URL:', url);
                     window.open(url, '_blank');
                   }
                 }}

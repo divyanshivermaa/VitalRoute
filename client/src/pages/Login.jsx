@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { useAuth } from '../context/AuthContext'
+import { useAuth } from '../hooks/useAuth'
 
 const Login = () => {
   const { login } = useAuth()
-  const [phone, setPhone] = useState('')
+  const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -15,8 +15,9 @@ const Login = () => {
     setLoading(true)
     setError('')
     try {
-      await login(phone, password)
-      navigate('/profile')
+      // Pass credentials as an object
+      await login({ email, password })
+      navigate('/hospital/dashboard')
     } catch (e) {
       setError(e?.response?.data?.message || 'Login failed')
     } finally {
@@ -29,12 +30,42 @@ const Login = () => {
       <h1 className="text-3xl font-bold text-primary mb-6">Log In</h1>
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
-          <label className="block text-gray-700 font-semibold mb-2">Phone Number</label>
-          <input className="input-field" value={phone} onChange={(e)=>setPhone(e.target.value)} placeholder="Enter your phone" required />
+          <label htmlFor="email" className="block text-gray-700 font-semibold mb-2">
+            Email
+          </label>
+          <input 
+            id="email"
+            name="email"
+            type="email"
+            autoComplete="username"
+            className="input-field w-full p-2 border border-gray-300 rounded focus:ring-2 focus:ring-[#00C2A8] focus:border-transparent" 
+            value={email} 
+            onChange={(e) => setEmail(e.target.value)} 
+            placeholder="Enter your email" 
+            required 
+            aria-required="true"
+            aria-describedby="email-description"
+          />
+          <p id="email-description" className="sr-only">Enter your email address</p>
         </div>
         <div>
-          <label className="block text-gray-700 font-semibold mb-2">Password</label>
-          <input type="password" className="input-field" value={password} onChange={(e)=>setPassword(e.target.value)} placeholder="Enter your password" required />
+          <label htmlFor="password" className="block text-gray-700 font-semibold mb-2">
+            Password
+          </label>
+          <input 
+            id="password"
+            name="password"
+            type="password"
+            autoComplete="current-password"
+            className="input-field w-full p-2 border border-gray-300 rounded focus:ring-2 focus:ring-[#00C2A8] focus:border-transparent" 
+            value={password} 
+            onChange={(e) => setPassword(e.target.value)} 
+            placeholder="Enter your password" 
+            required 
+            aria-required="true"
+            aria-describedby="password-description"
+          />
+          <p id="password-description" className="sr-only">Enter your password</p>
         </div>
         {error && <div className="p-3 bg-red-50 border border-red-200 rounded text-red-700">{error}</div>}
         <button type="submit" disabled={loading} className="btn-accent w-full disabled:opacity-50">{loading ? 'Logging in...' : 'Log In'}</button>

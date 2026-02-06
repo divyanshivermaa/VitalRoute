@@ -44,7 +44,7 @@ def predict_availability(hospital_id: int) -> Dict[str, int]:
     
     return {
         'general_beds_free': available_beds,
-        'icu_beds_free': max(0, np.random.randint(0, min(10, available_beds // 3)))
+        'icu_beds_free': max(0, np.random.randint(0, max(1, min(10, available_beds // 3))))
     }
 
 # --- Main Logic Function ---
@@ -55,7 +55,7 @@ def process_hospital_dataframe(df: pd.DataFrame) -> pd.DataFrame:
     df = df.copy()
     
     # Convert pincode to string and clean it
-    df['Pincode_str'] = df['Pincode'].astype(str).str.extract('(\d+)', expand=False)
+    df['Pincode'] = df['Pincode'].astype(str).str.extract(r'(\d+)', expand=False)
     
     # Pre-compute address components
     df['full_address'] = (
@@ -98,13 +98,13 @@ def filter_hospitals_by_pincode(df: pd.DataFrame, pincode: str) -> Tuple[pd.Data
     pincode = pincode.strip()
     
     # Try exact match first
-    exact_match = df[df['Pincode_str'] == pincode]
+    exact_match = df[df['Pincode'] == pincode]
     if not exact_match.empty:
         return exact_match, True
         
     # Try area code match (first 3 digits)
     area_code = pincode[:3]
-    area_match = df[df['Pincode_str'].str.startswith(area_code, na=False)]
+    area_match = df[df['Pincode'].str.startswith(area_code, na=False)]
     
     return area_match, False
 
@@ -136,6 +136,11 @@ def filter_and_augment(df: pd.DataFrame, user_lat: float, user_lon: float,
     Efficiently filters and augments hospital data based on location and pincode.
     Returns a list of hospital dictionaries with relevant information.
     """
+    print(f"DEBUG: Initial dataframe columns: {list(df.columns)}")
+    print(f"DEBUG: Pincode in columns: {'Pincode' in df.columns}")
+    if 'Pincode' in df.columns:
+        print(f"DEBUG: Pincode sample: {df['Pincode'].head(3).tolist()}")
+    
     try:
         # Make a working copy of the dataframe
         working_df = df.copy()
@@ -146,9 +151,13 @@ def filter_and_augment(df: pd.DataFrame, user_lat: float, user_lon: float,
         if pincode and str(pincode).strip():
             pincode = str(pincode).strip()
             print(f"Filtering hospitals for pincode: {pincode}")
+            print(f"Available Pincode samples: {working_df['Pincode'].head(10).tolist()}")
+            print(f"Pincode dtype: {working_df['Pincode'].dtype}")
+            print(f"Looking for exact match of '{pincode}' in Pincode column")
             
             # First try exact pincode match
-            pincode_mask = working_df['Pincode_str'] == pincode
+            pincode_mask = working_df['Pincode'] == pincode
+            print(f"Pincode mask sum: {pincode_mask.sum()}")
             
             # Also include specific hospitals by name that we know should be included
             special_hospitals = [
@@ -168,7 +177,7 @@ def filter_and_augment(df: pd.DataFrame, user_lat: float, user_lon: float,
             else:
                 # If no matches, try area code (first 3 digits)
                 area_code = pincode[:3]
-                area_mask = working_df['Pincode_str'].str.startswith(area_code, na=False)
+                area_mask = working_df['Pincode'].str.startswith(area_code, na=False)
                 if area_mask.any():
                     working_df = working_df[area_mask].copy()
                     pincode_priority = True
@@ -267,7 +276,7 @@ def filter_and_augment(df: pd.DataFrame, user_lat: float, user_lon: float,
         if not working_df.empty:
             print("\nTop 10 closest hospitals:")
             for i, (_, row) in enumerate(working_df.head(10).iterrows(), 1):
-                print(f"  {i}. {row['Hospital_Name']}: {row['distance']:.2f} km (pincode: {row.get('Pincode_str', 'N/A')})")
+                print(f"  {i}. {row['Hospital_Name']}: {row['distance']:.2f} km (pincode: {row.get('Pincode', 'N/A')})")
         
         # Take top 5 closest hospitals
         results_df = working_df.head(5).copy()

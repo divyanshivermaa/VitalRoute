@@ -1,0 +1,48 @@
+
+// Admin endpoint to set user role
+export const setUserRole = async (req, res) => {
+  try {
+    const { email, role } = req.body;
+    
+    if (!email || !role) {
+      return res.status(400).json({ message: 'Email and role are required' });
+    }
+
+    const validRoles = ['user', 'hospital', 'doctor', 'admin'];
+    if (!validRoles.includes(role)) {
+      return res.status(400).json({ message: 'Invalid role' });
+    }
+
+    const user = await User.findOne({ email });
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+
+    user.role = role;
+    await user.save();
+
+    // If changing to hospital role, create Hospital profile
+    if (role === 'hospital' && user.isVerified) {
+      const existingHospital = await Hospital.findOne({ user: user._id });
+      if (!existingHospital) {
+        await Hospital.create({
+          user: user._id,
+          name: user.fullName,
+          address: '',
+          contact: user.phone,
+          availableBeds: 0,
+          totalBeds: 0
+        });
+      }
+    }
+
+    return res.json({ 
+      success: true, 
+      message: `User role updated to ${role}`,
+      user: user.toPublicJSON()
+    });
+  } catch (e) {
+    console.error('setUserRole error:', e);
+    return res.status(500).json({ message: 'Failed to update user role' });
+  }
+}
